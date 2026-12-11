@@ -4,6 +4,7 @@
 
 #include "hxproto.h"
 #include "log.h"
+#include "models.h"
 #include "state.h"
 #include "usbhost.h"
 #include "web.h"
@@ -32,6 +33,100 @@ volatile uint32_t reqId = 0, reqDone = 0;
 int reqStatus = 0;
 uint8_t reqReply[6144];
 size_t reqReplyLen = 0;
+uint16_t reqPad = 0;
+char saveName[17] = "CLAUDE TEST";
+static volatile uint16_t lastId = 0, idSeq = 0;
+static int lastStatus = 0;
+static char lastMsg[120] = "";
+uint16_t bridgeNextId() { return ++idSeq ? idSeq : ++idSeq; }
+static void finish(const Cmd &c, int status, const char *fmt, ...) {
+  char m[120];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(m, sizeof m, fmt, ap);
+  va_end(ap);
+  logf("%s", m);
+  {
+    JsonDocument d;
+    d["t"] = "result";
+    d["ok"] = status >= 0;
+    d["msg"] = m;
+    String js;
+    serializeJson(d, js);
+    wsBroadcast(js);
+  }
+  if (!c.id) return;
+  lock();
+  lastStatus = status;
+  strlcpy(lastMsg, m, sizeof lastMsg);
+  lastId = c.id;
+  unlock();
+}
+bool bridgeWait(uint16_t id, uint32_t timeoutMs, int &status, String &msg) {
+  uint32_t t = millis();
+  while (millis() - t < timeoutMs) {
+    if (lastId == id) {
+      lock();
+      status = lastStatus;
+      msg = lastMsg;
+      unlock();
+      return true;
+    }
+    delay(10);
+  }
+  return false;
+}
+static bool editSlot(int s) { return (s >= 1 && s <= 8) || (s >= 11 && s <= 18); }
+static bool occupied(int s) {
+  lock();
+  bool o = findBlock(s) != nullptr;
+  unlock();
+  return o;
+}
+static int freeSlot(int except) {
+  for (int s = 1; s <= 18; s++)
+    if (editSlot(s) && s != except && !occupied(s)) return s;
+  return -1;
+}
+static int opModel(int slot, int model) {  // op 40: replace the block's model (keeps the slot)
+  return hx::request(hx::editor, 40, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 2);
+    mpack_write_uint(w, 98);
+    mpack_write_uint(w, slot);
+    mpack_write_uint(w, 100);
+    mpack_start_map(w, 3);
+    mpack_write_uint(w, 23);
+    mpack_write_bool(w, false);
+    mpack_write_uint(w, 25);
+    mpack_write_uint(w, model);
+    mpack_write_uint(w, 26);
+    mpack_write_int(w, -1);
+    mpack_finish_map(w);
+    mpack_finish_map(w);
+  });
+}
+static int opSlot(uint8_t op, int slot) {  // ops that take just {98: slot}
+  return hx::request(hx::editor, op, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 1);
+    mpack_write_uint(w, 98);
+    mpack_write_uint(w, slot);
+    mpack_finish_map(w);
+  });
+}
+static int opMove(int from, int to) {  // op 43: move a block to an empty slot
+  return hx::request(hx::editor, 43, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 2);
+    mpack_write_uint(w, 75);
+    mpack_write_uint(w, from);
+    mpack_write_uint(w, 76);
+    mpack_write_uint(w, to);
+    mpack_finish_map(w);
+  });
+}
+// The device answers 0 when done; 1 means accepted, with notification 20 when finished. 255 = refused.
+static bool okStatus(int st) { return st == 0 || st == 1; }
+uint8_t *upBlob = nullptr;
+size_t upBlobLen = 0;
 static uint32_t lastAnyUp = 0;  // last time a channel was up, or when the Stomp was attached
 
 // Param edits arrive up to ~60/s while a knob is dragged; keep only the latest per knob.
@@ -441,6 +536,130 @@ static void runCommand(const Cmd &c) {
       *slotFor = {true, c.a, c.b, c.v};
       break;
     }
+    case C_ADD: {
+      int slot = c.a, model = c.b, m2 = (int)c.v - 1;
+      if (!editSlot(slot) || occupied(slot)) { finish(c, -1, "add: slot %d is not an empty block slot", slot); break; }
+      lock();
+      int nb = S.nblocks;
+      unlock();
+      if (nb >= 8) { finish(c, -1, "The Stomp holds at most 8 blocks; delete one first"); break; }
+      int k = models::kind(model), k2 = m2 >= 0 ? models::kind(m2) : -1;
+      if (models::ready() && k < 0) { finish(c, -1, "add: unknown model %d", model); break; }
+      int fam = 0;  // 0 = add a plain effect, then op 40
+      bool dual = m2 >= 0;
+      if (dual) {
+        if (!models::ready()) { finish(c, -1, "add: dual blocks need the model table (upload models.tsv)"); break; }
+        if (k == 2 && k2 == 15) fam = 18;
+        else if (k == 2 && k2 == 31) fam = 33;
+        else if (k == 15 && k2 == 15) fam = 16;
+        else if (k == 32 && k2 == 32) fam = 32;
+        else { finish(c, -1, "add: %d + %d is not a dual block (amp+cab, amp+IR cab, cab+cab or pan IR cab pair)", model, m2); break; }
+      } else if (k == 15 || k == 31 || k == 9 || k == 25) {
+        fam = k;
+      } else if (k == 0 || k == 32) {
+        finish(c, -1, "add: model %d can't be added on its own%s", model, k == 32 ? " (pan IR cabs only come as a dual cab pair)" : "");
+        break;
+      }
+      // Like HX Edit: a plain effect (Optical Trem, family 1) that op 40 then switches.
+      static const int BASE = 163;
+      int first = fam ? model : BASE;
+      int st = hx::request(hx::editor, 39, [&](mpack_writer_t *w) {
+        mpack_start_map(w, 2);
+        mpack_write_uint(w, 98);
+        mpack_write_uint(w, slot);
+        mpack_write_uint(w, 99);
+        mpack_start_map(w, 2);
+        mpack_write_uint(w, 19);
+        mpack_write_uint(w, 6);
+        mpack_write_uint(w, 20);
+        mpack_start_map(w, 3);
+        mpack_write_uint(w, 24);
+        mpack_start_map(w, 3);
+        mpack_write_uint(w, 23);
+        mpack_write_bool(w, dual);
+        mpack_write_uint(w, 25);
+        mpack_write_uint(w, first);
+        mpack_write_uint(w, 26);
+        mpack_write_int(w, dual ? m2 : -1);
+        mpack_finish_map(w);
+        mpack_write_uint(w, 9);
+        mpack_write_uint(w, fam ? fam : 1);
+        mpack_write_uint(w, 10);
+        mpack_write_bool(w, true);
+        mpack_finish_map(w);
+        mpack_finish_map(w);
+        mpack_finish_map(w);
+      });
+      if (!okStatus(st)) { finish(c, -1, "The Stomp refused model %d in slot %d (%d): not enough DSP left?", first, slot, st); break; }
+      if (!fam && model != BASE) {
+        int st2 = opModel(slot, model);
+        if (!okStatus(st2)) {
+          opSlot(28, slot);  // take the placeholder away again
+          scheduleCurrent(150);
+          finish(c, -1, "The Stomp refused model %d in slot %d (%d): not enough DSP left?", model, slot, st2);
+          break;
+        }
+      }
+      scheduleCurrent(150);
+      if (dual) finish(c, 0, "added model %d + %d in slot %d", model, m2, slot);
+      else finish(c, 0, "added model %d in slot %d", model, slot);
+      break;
+    }
+    case C_MODEL: {
+      if (!occupied(c.a)) { finish(c, -1, "model: no block in slot %d", c.a); break; }
+      int st = opModel(c.a, c.b);
+      scheduleCurrent(150);
+      if (okStatus(st)) finish(c, 0, "slot %d is now model %d", c.a, c.b);
+      else finish(c, -1, "model: device refused model %d in slot %d (%d)", c.b, c.a, st);
+      break;
+    }
+    case C_DEL: {
+      if (!occupied(c.a)) { finish(c, -1, "delete: no block in slot %d", c.a); break; }
+      int st = opSlot(28, c.a);
+      scheduleCurrent(150);
+      if (okStatus(st)) finish(c, 0, "deleted the block in slot %d", c.a);
+      else finish(c, -1, "delete: device refused (%d)", st);
+      break;
+    }
+    case C_MOVE: {
+      int from = c.a, to = c.b;
+      if (!occupied(from) || !editSlot(to) || from == to) { finish(c, -1, "move: bad slots %d -> %d", from, to); break; }
+      int st;
+      if (!occupied(to)) {
+        st = opMove(from, to);
+      } else {  // swap through a free slot
+        int t = freeSlot(from);
+        if (t < 0) { finish(c, -1, "move: no free slot to swap through"); break; }
+        st = opMove(to, t);
+        if (okStatus(st)) st = opMove(from, to);
+        if (okStatus(st)) st = opMove(t, from);
+      }
+      scheduleCurrent(150);
+      if (okStatus(st)) finish(c, 0, "moved slot %d to %d", from, to);
+      else finish(c, -1, "move: device refused (%d)", st);
+      break;
+    }
+    case C_SAVE: {
+      char name[17];
+      lock();
+      strlcpy(name, saveName, sizeof name);
+      unlock();
+      int st = hx::request(hx::editor, 71, [&](mpack_writer_t *w) {
+        mpack_start_map(w, 3);
+        mpack_write_uint(w, 107);
+        mpack_write_uint(w, SAVE_SETLIST);  // never anything else: only CLAUDE TEST may be written
+        mpack_write_uint(w, 108);
+        mpack_write_uint(w, SAVE_POS);
+        mpack_write_uint(w, 109);
+        mpack_write_cstr(w, name);
+        mpack_finish_map(w);
+      }, 5000);
+      needList = true;
+      scheduleCurrent(300);
+      if (okStatus(st)) finish(c, 0, "saved the edit buffer to preset %d as \"%s\"", SAVE_POS, name);
+      else finish(c, -1, "save: device refused (%d)", st);
+      break;
+    }
     case C_REFRESH:
       logf("refresh requested");
       needList = true;
@@ -468,11 +687,16 @@ static void runCommand(const Cmd &c) {
       hx::sendRaw(rawBuf, c.a, 400);
       break;
     case C_ECHOBLOB: {
-      int st = hx::request(hx::editor, 22, nullptr, 6000);
-      if (st < 0) { logf("echo blob: op 22 failed (%d)", st); break; }
       size_t len = 0;
       uint8_t *blob = nullptr;
-      {
+      if (upBlob && upBlobLen) {  // a blob posted to /api/blob21 instead of the current preset
+        blob = upBlob;
+        len = upBlobLen;
+        upBlob = nullptr;
+        upBlobLen = 0;
+      } else {
+        int st = hx::request(hx::editor, 22, nullptr, 6000);
+        if (st < 0) { logf("echo blob: op 22 failed (%d)", st); break; }
         MpTree t(hx::replyData(), hx::replyLen());
         mpack_node_t b = mpGet(t.root, 104);
         len = mpack_node_data_len(b);
@@ -480,21 +704,36 @@ static void runCommand(const Cmd &c) {
         if (blob) memcpy(blob, mpack_node_data(b), len);
       }
       if (!blob) { logf("echo blob: no memory for %u B", (unsigned)len); break; }
-      st = hx::request(hx::editor, 21, [&](mpack_writer_t *w) {
+      int st = hx::request(hx::editor, 21, [&](mpack_writer_t *w) {
         mpack_start_map(w, 1);
         mpack_write_uint(w, 110);
-        mpack_write_bin(w, (const char *)blob, len);  // HX Edit sends the blob as bin
+        mpack_write_str(w, (const char *)blob, len);  // str16, as HX Edit sends it (bin is refused with 111: -3)
         mpack_finish_map(w);
       }, 6000);
       free(blob);
-      logf("echo blob: op 21 with the %u B blob -> status %d", (unsigned)len, st);
+      String rs;
+      if (st >= 0) {
+        MpTree t(hx::replyData(), hx::replyLen());
+        mpToText(t.root, rs, 200);
+      }
+      logf("echo blob: op 21 with the %u B blob -> status %d %s", (unsigned)len, st, rs.c_str());
       break;
     }
     case C_REQ: {
       size_t n = (size_t)c.v;
       hx::Channel &ch = c.a == 0 ? hx::cfg : hx::editor;
-      int st = hx::request(ch, (uint8_t)c.b, [n](mpack_writer_t *w) {
-        if (n) mpack_write_object_bytes(w, (const char *)rawBuf, n);
+      uint16_t pad = reqPad;
+      int st = hx::request(ch, (uint8_t)c.b, [n, pad](mpack_writer_t *w) {
+        if (pad) {
+          mpack_start_map(w, 2);
+          mpack_write_uint(w, 107);
+          mpack_write_uint(w, 0);
+          mpack_write_uint(w, 120);
+          mpack_start_str(w, pad);
+          for (uint16_t i = 0; i < pad; i++) mpack_write_bytes(w, "x", 1);
+          mpack_finish_str(w);
+          mpack_finish_map(w);
+        } else if (n) mpack_write_object_bytes(w, (const char *)rawBuf, n);
         else { mpack_start_map(w, 0); mpack_finish_map(w); }
       });
       reqStatus = st;

@@ -9,8 +9,10 @@
 #include <WiFi.h>
 
 #include "bridge.h"
+#include "hxproto.h"
 #include "index_html.h"
 #include "log.h"
+#include "models.h"
 #include "state.h"
 
 using namespace st;
@@ -46,6 +48,7 @@ String statusJson() {
   d["ip"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String();
   d["rssi"] = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;
   d["catalog"] = LittleFS.exists(CATALOG);
+  d["models"] = models::count();
   d["up"] = millis() / 1000;
   return serialize(d);
 }
@@ -94,6 +97,18 @@ String presetJson() {
   return serialize(d);
 }
 
+static void setSaveName(const char *n) {
+  char b[17];
+  size_t k = 0;
+  for (; *n && k < 16; n++)
+    if (*n >= 32 && *n < 127) b[k++] = *n;  // the Stomp shows ASCII only
+  b[k] = 0;
+  if (!k) strcpy(b, "CLAUDE TEST");
+  lock();
+  strlcpy(saveName, b, sizeof saveName);
+  unlock();
+}
+
 static void onWsMessage(AsyncWebSocketClient *client, const char *data, size_t len) {
   JsonDocument d;
   if (deserializeJson(d, data, len)) return;
@@ -120,6 +135,24 @@ static void onWsMessage(AsyncWebSocketClient *client, const char *data, size_t l
     if (c.a < 0 || c.b < 0) return;
   } else if (!strcmp(t, "refresh")) {
     c.kind = C_REFRESH;
+  } else if (!strcmp(t, "add") || !strcmp(t, "model")) {
+    c.kind = !strcmp(t, "add") ? C_ADD : C_MODEL;
+    c.a = d["s"] | -1;
+    c.b = d["m"] | -1;
+    c.v = (d["m2"] | -1) + 1;  // dual block: second model (amp+cab, cab+cab); 0 = none
+    if (c.a < 0 || c.b < 0) return;
+  } else if (!strcmp(t, "del")) {
+    c.kind = C_DEL;
+    c.a = d["s"] | -1;
+    if (c.a < 0) return;
+  } else if (!strcmp(t, "move")) {
+    c.kind = C_MOVE;
+    c.a = d["s"] | -1;
+    c.b = d["to"] | -1;
+    if (c.a < 0 || c.b < 0) return;
+  } else if (!strcmp(t, "save")) {  // always to preset 13 (CLAUDE TEST); only the name can be chosen
+    c.kind = C_SAVE;
+    setSaveName(d["name"] | "CLAUDE TEST");
   } else {
     return;
   }
@@ -141,6 +174,7 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client, AwsEventTy
 
 void webBegin() {
   if (!LittleFS.begin(true)) logf("LittleFS: mount failed");
+  models::begin();
 
   ws.onEvent(onWsEvent);
   server.addHandler(&ws);
@@ -196,10 +230,43 @@ void webBegin() {
     c.a = ch == "cfg" ? 0 : 1;
     c.b = op;
     c.v = n;
+    reqPad = r->hasParam("pad") ? r->getParam("pad")->value().toInt() : 0;
     reqId = reqId + 1;
     if (!bridgeCommand(c)) { reqDone = reqId; return r->send(503, "text/plain", "queue full\n"); }
     r->send(200, "text/plain", String(reqId) + "\n");
   });
+  // Dev: /api/tune?piece=44&window=512&ack=1000&gap=0&max=256&align=1&each=0 (any subset).
+  server.on("/api/tune", HTTP_GET, [](AsyncWebServerRequest *r) {
+    auto num = [&](const char *k, uint16_t &v) { if (r->hasParam(k)) v = r->getParam(k)->value().toInt(); };
+    auto flag = [&](const char *k, bool &v) { if (r->hasParam(k)) v = r->getParam(k)->value().toInt() != 0; };
+    num("piece", hx::tune.piece);
+    num("window", hx::tune.window);
+    num("ack", hx::tune.ackWait);
+    num("gap", hx::tune.gapMs);
+    num("max", hx::tune.maxReq);
+    flag("align", hx::tune.align);
+    flag("each", hx::tune.ackEach);
+    flag("verbose", hx::tune.verbose);
+    if (hx::tune.piece < 1) hx::tune.piece = 1;
+    if (hx::tune.piece > 496) hx::tune.piece = 496;
+    char b[160];
+    snprintf(b, sizeof b, "piece %u window %u ack %u gap %u max %u align %d each %d\n", hx::tune.piece, hx::tune.window,
+             hx::tune.ackWait, hx::tune.gapMs, hx::tune.maxReq, hx::tune.align, hx::tune.ackEach);
+    r->send(200, "text/plain", b);
+  });
+  // Dev: POST a raw preset blob; the next /api/debug?action=echoblob sends it with op 21.
+  server.on(
+      "/api/blob21", HTTP_POST, [](AsyncWebServerRequest *r) { r->send(200, "text/plain", String((unsigned)upBlobLen) + " B stored\n"); },
+      nullptr,
+      [](AsyncWebServerRequest *r, uint8_t *data, size_t len, size_t index, size_t total) {
+        if (!index) {
+          free(upBlob);
+          upBlobLen = 0;
+          upBlob = (uint8_t *)malloc(total);
+        }
+        if (upBlob && index + len <= total) memcpy(upBlob + index, data, len);
+        if (upBlob && index + len == total) upBlobLen = total;
+      });
   server.on("/api/reply", HTTP_GET, [](AsyncWebServerRequest *r) {
     if (reqDone != reqId) return r->send(200, "text/plain", String(reqId) + " pending\n");
     AsyncResponseStream *res = r->beginResponseStream("text/plain");
@@ -240,6 +307,22 @@ void webBegin() {
         }
       });
 
+  server.on(
+      "/models", HTTP_POST,
+      [](AsyncWebServerRequest *r) {
+        models::begin();
+        r->send(models::ready() ? 200 : 500, "text/plain",
+                models::ready() ? String(models::count()) + " models stored\n" : String("model table upload failed\n"));
+      },
+      [](AsyncWebServerRequest *, const String &, size_t index, uint8_t *data, size_t len, bool final) {
+        if (!index) uploadFile = LittleFS.open("/models.tmp", "w");
+        if (uploadFile) uploadFile.write(data, len);
+        if (final && uploadFile) {
+          uploadFile.close();
+          LittleFS.remove(models::PATH);
+          LittleFS.rename("/models.tmp", models::PATH);
+        }
+      });
   server.on("/wifi", HTTP_POST, [](AsyncWebServerRequest *r) {
     Preferences p;
     p.begin("hx", false);

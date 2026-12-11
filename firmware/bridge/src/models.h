@@ -1,0 +1,24 @@
+#pragma once
+// The model table (/models.tsv on LittleFS, made by tools/make_catalog.py from HX Edit's files on
+// the PC): per model its kind code (how a block of it is added), category, name and params.
+// Lines: "M<TAB>id<TAB>kind<TAB>category<TAB>name<TAB>np<TAB>name~type~min~max~display|..." and
+// "D<TAB>display<TAB>scale<TAB>offset<TAB>unit<TAB>choice|choice...".
+#include <Arduino.h>
+
+#include <functional>
+
+namespace models {
+
+static const char *PATH = "/models.tsv";
+static const int MAX_ID = 1024;
+// Kind codes: 0 not added this way, 1 effect, 2 amp (both: add a plain effect, then op 40),
+// 15 cab, 31 IR cab, 32 pan IR cab (dual only), 9 FX loop, 25 send/return (op 39 with that family).
+void begin();  // (re)loads the kind table; call again after an upload
+bool ready();
+int count();
+int kind(int id);  // -1 = unknown
+bool line(char type, const char *key, String &out);  // the M line for an id ("80") or the D line for a display type
+// Calls fn for each M line whose name or category contains q (case-insensitive); fn returns false to stop.
+void search(const char *q, const std::function<bool(const String &)> &fn);
+
+}  // namespace models

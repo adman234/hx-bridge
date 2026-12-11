@@ -22,6 +22,7 @@ import argparse
 import glob
 import gzip
 import json
+import re
 import sys
 import urllib.request
 from pathlib import Path
@@ -148,6 +149,8 @@ def build():
 
         name = (m.get("name_stereo") if var == "stereo" else None) or m["name"]
         out[str(mid)] = {"n": name, "c": m["_file"], "np": len(plain), "p": [row(p) for p in plain + at]}
+        if var == "stereo" and e["symbol"].endswith("Stereo"):
+            out[str(mid)]["s"] = 1  # the stereo one of a mono/stereo pair (same name in HX Edit)
     d = {t: resolve(t) for t in sorted(used) if t and resolve(t)}
     return {"v": 2, "m": out, "d": d}, skipped
 
@@ -223,6 +226,74 @@ def check(cat):
     return bad == 0
 
 
+# Kind codes in models.tsv, for adding blocks (bridge C_ADD). 1 and 2 are added as a plain effect
+# and then switched to the model (op 40, which sets the block family itself); the others are
+# added directly with that family code (op 39 key 9). Duals: amp+cab 18, amp+IR cab 33,
+# cab+cab 16, pan IR cab+pan IR cab 32.
+def kind_of(e):
+    c, n = e["c"], e["n"]
+    if c == "amp":
+        return 2
+    if c == "cab":
+        return 15
+    if c == "cabmicirs":
+        return 31
+    if c == "cabmicirswithpan":
+        return 32  # only as half of a dual cab
+    if c == "sendreturn":
+        return 9 if n.startswith("FX Loop") else 25
+    if c in ("io", "fixed"):
+        return 0  # inputs/outputs, IR (needs an IR file), looper: not added this way
+    return 1
+
+
+def unit_of(spec):
+    """Unit text and choices for a display spec: (unit, [choices])."""
+    f = spec.get("formatUnits") or spec.get("format")
+    if isinstance(spec.get("format"), list) and spec["format"] and isinstance(spec["format"][0], str):
+        return "", spec["format"]
+    if isinstance(spec.get("format"), list):
+        for r in spec["format"]:
+            u = r.get("formatUnits") or r.get("format") or ""
+            if "%" in u:
+                f = u
+                break
+        else:
+            f = ""
+    if not isinstance(f, str):
+        return "", []
+    return re.sub(r"%[-+ #0]*\d*(\.\d+)?[a-zA-Z]", "", f).replace("%%", "%").strip(), []
+
+
+def build_tsv(cat):
+    """A flat text table for the bridge itself (block adding, MCP lookups by name)."""
+    clean = lambda t: str(t).replace("\t", " ").replace("\n", " ").replace("|", "/").replace("~", "-")
+    lines = ["#hx-models 1"]
+    used = set()
+    for mid, e in sorted(cat["m"].items(), key=lambda kv: int(kv[0])):
+        ps = []
+        for name, vt, lo, hi, dt in e["p"]:
+            used.add(dt)
+            ps.append("~".join(clean(x) for x in (name, vt, lo, hi, dt or "")))
+        lines.append("\t".join(["M", mid, str(kind_of(e)), e["c"], clean(e["n"] + (" (stereo)" if e.get("s") else "")), str(e["np"]), "|".join(ps)]))
+    for dt in sorted(d for d in used if d):
+        spec = cat["d"].get(dt) or {}
+        unit, choices = unit_of(spec)
+        lines.append("\t".join(["D", dt, str(spec.get("dspToDisplayScale", 1)), str(spec.get("dspToDisplayIntegerOffset", 0)),
+                                clean(unit), "|".join(clean(c) for c in choices)]))
+    return ("\n".join(lines) + "\n").encode()
+
+
+def upload(host, path, filename, data):
+    boundary = "----hxcatalog"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
+            f"Content-Type: application/octet-stream\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(f"http://{host}{path}", data=body, method="POST",
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        print(f"upload {filename}:", r.status, r.read().decode(errors="replace").strip())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--upload", metavar="HOST")
@@ -241,14 +312,12 @@ def main():
         sys.exit(1)
     if a.sweep and not check_sweep(cat):
         sys.exit(1)
+    tsv = build_tsv(cat)
+    (ROOT / "data" / "models.tsv").write_bytes(tsv)
+    print(f"models.tsv: {len(tsv)} B")
     if a.upload:
-        boundary = "----hxcatalog"
-        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"catalog.json.gz\"\r\n"
-                f"Content-Type: application/gzip\r\n\r\n").encode() + gz + f"\r\n--{boundary}--\r\n".encode()
-        req = urllib.request.Request(f"http://{a.upload}/catalog", data=body, method="POST",
-                                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            print("upload:", r.status, r.read().decode(errors="replace").strip())
+        upload(a.upload, "/catalog", "catalog.json.gz", gz)
+        upload(a.upload, "/models", "models.tsv", tsv)
 
 
 if __name__ == "__main__":

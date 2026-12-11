@@ -5,3 +5,4 @@ __pycache__/
 .pio/
 # Built from HX Edit's model files (Line 6): local only, see tools/make_catalog.py
 data/catalog.json.gz
+data/models.tsv

@@ -80,6 +80,13 @@ h2{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)
 .set p{margin:0;color:var(--dim);font-size:13px}
 .btn{background:var(--acc);color:#04131f;font-weight:700;border-radius:10px;padding:11px 14px;text-align:center}
 .btn.sec{background:#30343c;color:var(--text)}
+.chd{display:flex;align-items:center;gap:8px}.chd h2{flex:1}
+.mini{background:#30343c;color:var(--text);border-radius:8px;padding:6px 10px;font-size:13px;font-weight:600}
+.mini.on{background:var(--acc);color:#04131f}
+.blk.add{border:2px dashed var(--line);background:none;color:var(--dim);text-align:center;font-size:28px;padding:0}
+.acts{display:flex;gap:8px;margin:-4px 0 14px}.acts button{flex:1;background:#30343c;color:var(--text);border-radius:9px;padding:9px 4px;font-size:13px;font-weight:600}
+.acts button:disabled{opacity:.35}
+.mcat{padding:10px 8px 4px;color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
 a{color:var(--acc)}
 .banner{background:#3a2a10;border:1px solid #7a5a1c;color:#ffd99a;font-size:14px}
 .banner[hidden]{display:none}
@@ -95,11 +102,13 @@ a{color:var(--acc)}
 <button class="mid" id="openList"><div class="num" id="pnum">—</div><div class="name" id="pname">No Stomp</div><div class="meta" id="pmeta"></div></button>
 <button class="nav" id="next" aria-label="Next preset">›</button></div>
 <div class="snaps" id="snaps"></div>
-<div class="card"><h2>Signal chain</h2><div id="chain"></div></div>
+<div class="card"><div class="chd"><h2>Signal chain</h2><button class="mini" id="saveBtn" hidden>Save</button><button class="mini" id="editBtn">Edit</button></div><div id="chain"></div></div>
 <div class="card" id="editor"></div>
 </main>
 <div class="sheet" id="listSheet"><div class="box"><div class="hd"><b>Presets</b><button class="iconbtn" data-close>✕</button></div>
 <div style="padding:0 14px 10px"><input type="search" id="filter" placeholder="Search presets"></div><div class="list" id="plist"></div></div></div>
+<div class="sheet" id="modelSheet"><div class="box"><div class="hd"><b id="mTitle">Add block</b><button class="iconbtn" data-close>✕</button></div>
+<div style="padding:0 14px 10px"><input type="search" id="mfilter" placeholder="Search models"></div><div class="list" id="mlist"></div></div></div>
 <div class="sheet" id="setSheet"><div class="box"><div class="hd"><b>Settings</b><button class="iconbtn" data-close>✕</button></div>
 <div class="set">
 <section><h3>Connection</h3><p id="connInfo"></p><button class="btn sec" id="refresh">Re-read presets</button></section>
@@ -157,6 +166,7 @@ function connect(){ws=new WebSocket(`ws://${location.host}/ws`);
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(_){return}on(m)};
  ws.onclose=()=>{status={};renderStatus();setTimeout(connect,1500)};ws.onopen=()=>renderStatus()}
 function on(m){switch(m.t){
+ case'result':if(!m.ok)toast(m.msg);else if(/^saved/.test(m.msg))toast('Saved to CLAUDE TEST');break;
  case'status':status=m;renderStatus();break;
  case'presets':presets=m.names||[];renderList();renderPreset();break;
  case'preset':{const same=P&&P.pos==m.pos&&P.name==m.name;P=m;if(!same||!P.blocks.some(b=>b.s==sel))sel=P.blocks.length?(blk(focus)||P.blocks.find(b=>b.on)||P.blocks[0]).s:null;renderAll();break}
@@ -185,18 +195,26 @@ function renderPreset(){const c=$('presetCard');
 function renderSnaps(){const e=$('snaps');e.innerHTML='';if(!P||!P.have)return;
  P.snaps.forEach((n,i)=>{const b=document.createElement('button');b.textContent=!n||/^snapshot ?\d+$/i.test(n)?'Snap '+(i+1):n;b.className=i==P.snap?'on':'';
   b.onclick=()=>{send({t:'snap',n:i});P.snap=i;renderSnaps()};e.appendChild(b)})}
-function renderChain(){const e=$('chain');e.innerHTML='';
+function tile(b){const mi=model(b.m),t=document.createElement('button');t.className='blk '+(b.on?'on':'off')+(b.s==sel?' sel':'');t.style.setProperty('--c',COL[mi.c]||'#888');
+ t.innerHTML='<span class="pw"></span><div class="bn"></div>';t.querySelector('.bn').textContent=mi.n;
+ let lp;t.onpointerdown=()=>{lp=setTimeout(()=>{lp=null;toggle(b)},550)};t.onpointerup=t.onpointerleave=()=>{if(lp){clearTimeout(lp);lp=0}};
+ t.onclick=()=>{if(lp===null)return;sel=b.s;renderChain();renderEditor()};return t}
+function renderEditChain(e){for(const[lbl,a]of[['Path A',1],['Path B',11]]){const l=document.createElement('div');l.className='lbl';l.textContent=lbl;e.appendChild(l);
+  const row=document.createElement('div');row.className='path';
+  for(let s=a;s<a+8;s++){const b=blk(s);if(b){row.appendChild(tile(b));continue}
+   const t=document.createElement('button');t.className='blk add';t.textContent='+';t.setAttribute('aria-label','Add a block in slot '+s);const full=P.blocks.length>=8;if(full)t.style.opacity=.35;
+   t.onclick=()=>full?toast('8 blocks is the most the Stomp holds. Delete one first.'):pickModel(s,false);row.appendChild(t)}
+  e.appendChild(row)}}
+function renderChain(){const e=$('chain');e.innerHTML='';$('editBtn').classList.toggle('on',edit);$('editBtn').textContent=edit?'Done':'Edit';$('saveBtn').hidden=!edit||!P||!P.have;
  if(!P||!P.have){e.innerHTML='<div class="empty">Waiting for the Stomp…</div>';return}
+ if(edit){renderEditChain(e);const s=e.querySelector('.blk.sel');if(s)s.scrollIntoView({block:'nearest',inline:'nearest'});return}
  if(!P.blocks.length){e.innerHTML='<div class="empty">This preset has no blocks.</div>';return}
  const hasB=P.blocks.some(b=>b.b);
  for(const pb of hasB?[false,true]:[false]){const list=P.blocks.filter(b=>b.b==pb);if(!list.length)continue;
   if(hasB){const l=document.createElement('div');l.className='lbl';l.textContent=pb?'Path B':'Path A';e.appendChild(l)}
   const row=document.createElement('div');row.className='path';
   list.forEach((b,i)=>{if(i){const a=document.createElement('span');a.className='arrow';a.textContent='›';row.appendChild(a)}
-   const mi=model(b.m),t=document.createElement('button');t.className='blk '+(b.on?'on':'off')+(b.s==sel?' sel':'');t.style.setProperty('--c',COL[mi.c]||'#888');
-   t.innerHTML='<span class="pw"></span><div class="bn"></div>';t.querySelector('.bn').textContent=mi.n;
-   let lp;t.onpointerdown=()=>{lp=setTimeout(()=>{lp=null;toggle(b)},550)};t.onpointerup=t.onpointerleave=()=>{if(lp){clearTimeout(lp);lp=0}};
-   t.onclick=()=>{if(lp===null)return;sel=b.s;renderChain();renderEditor()};row.appendChild(t)});
+   row.appendChild(tile(b))});
   e.appendChild(row)}
  const s=e.querySelector('.blk.sel');if(s)s.scrollIntoView({block:'nearest',inline:'nearest'})}
 function toggle(b){b.on=!b.on;send({t:'toggle',s:b.s,on:b.on});renderChain();if(b.s==sel)renderEditorHead();if(navigator.vibrate)navigator.vibrate(15)}
@@ -204,7 +222,11 @@ function renderEditorHead(){const b=blk(sel),h=$('edHead');if(!b||!h)return;cons
 function renderEditor(){const e=$('editor');const b=blk(sel);
  if(!b){e.innerHTML='<div class="empty">'+(P&&P.have?'Tap a block to edit it.':'Parameters appear here.')+'</div>';return}
  const mi=model(b.m),col=COL[mi.c]||'#888';e.style.setProperty('--c',col);
- e.innerHTML='<div class="ed-head" id="edHead"><div class="tt"><b></b><span></span></div><button class="sw" aria-label="Block on/off"></button></div><div class="knobs" id="knobs"></div>';
+ e.innerHTML='<div class="ed-head" id="edHead"><div class="tt"><b></b><span></span></div><button class="sw" aria-label="Block on/off"></button></div>'+(edit?'<div class="acts"><button data-a="l">‹ Move</button><button data-a="r">Move ›</button><button data-a="m">Replace</button><button data-a="d">Delete</button></div>':'')+'<div class="knobs" id="knobs"></div>';
+ if(edit){const lo=b.s>10?11:1,hi=lo+7;e.querySelectorAll('.acts button').forEach(x=>{const a=x.dataset.a;
+  if(a=='l')x.disabled=b.s<=lo;if(a=='r')x.disabled=b.s>=hi;
+  x.onclick=()=>{if(a=='l'||a=='r'){const to=b.s+(a=='l'?-1:1);send({t:'move',s:b.s,to});sel=to;drag={s:-1,k:-1,t:Date.now()}}
+   else if(a=='m')pickModel(b.s,true);else if(confirm('Delete '+mi.n+'?'))send({t:'del',s:b.s})}})}
  e.querySelector('.tt b').textContent=mi.n;e.querySelector('.tt span').textContent=(CATN[mi.c]||mi.c||'block')+' · slot '+b.s+(cat?'':' · model '+b.m);
  const sw=e.querySelector('.sw');sw.classList.toggle('on',b.on);sw.onclick=()=>toggle(b);
  const ks=$('knobs');b.v.forEach((v,k)=>ks.appendChild(control(b,k)))}
@@ -239,6 +261,19 @@ function renderList(){const f=$('filter').value.toLowerCase(),e=$('plist');e.inn
   b.onclick=()=>{select(i);closeSheets()};e.appendChild(b)})}
 function select(i){if(!presets.length&&!P)return;const n=presets.length||128;i=(i+n)%n;send({t:'select',pos:i});if(P){P.loading=true;P.pos=i;renderPreset()}}
 function loadCat(){if(loadCat.busy)return;loadCat.busy=1;fetch('/catalog.json').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.m){cat=j.m;ctl=j.d||null;renderAll();renderStatus()}}).catch(()=>{}).finally(()=>loadCat.busy=0)}
+const NOADD={io:1,fixed:1,cabmicirswithpan:1};let pick=null;
+function pickModel(s,replace){if(!cat)return toast('The model list is not on the bridge yet');pick={s,replace};$('mTitle').textContent=replace?'Replace slot '+s:'Add a block in slot '+s;
+ $('mfilter').value='';renderModels();$('modelSheet').classList.add('open');$('mlist').scrollTop=0}
+function renderModels(){const f=$('mfilter').value.toLowerCase(),e=$('mlist');e.innerHTML='';const by={};
+ for(const id in cat){const m=cat[id];if(NOADD[m.c])continue;const nm=m.n+(m.s?' (stereo)':'');if(f&&!(nm.toLowerCase().includes(f)||(CATN[m.c]||m.c).toLowerCase().includes(f)))continue;(by[m.c]=by[m.c]||[]).push([nm,+id])}
+ let n=0;for(const c of Object.keys(by).sort((a,b)=>(CATN[a]||a).localeCompare(CATN[b]||b))){const h=document.createElement('div');h.className='mcat';h.textContent=CATN[c]||c;e.appendChild(h);
+  by[c].sort((a,b)=>a[0].localeCompare(b[0])).forEach(([nm,id])=>{if(++n>400)return;const b=document.createElement('button');b.innerHTML='<span></span>';b.firstChild.textContent=nm;
+   b.onclick=()=>{send(pick.replace?{t:'model',s:pick.s,m:id}:{t:'add',s:pick.s,m:id});sel=pick.s;closeSheets()};e.appendChild(b)})}
+ if(!n)e.innerHTML='<div class="empty">No models match.</div>'}
+let edit=false;
+$('editBtn').onclick=()=>{edit=!edit;renderChain();renderEditor()};
+$('saveBtn').onclick=()=>{const t=presets[13]||'CLAUDE TEST';if(confirm('Save this sound into preset 14 \u201c'+t+'\u201d? That preset is replaced; no other preset is touched.'))send({t:'save',name:t})};
+$('mfilter').oninput=renderModels;
 function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'))}
 $('openList').onclick=()=>{renderList();$('listSheet').classList.add('open');const c=$('plist').querySelector('.cur');if(c)c.scrollIntoView({block:'center'})};
 $('prev').onclick=()=>P&&select(P.pos-1);$('next').onclick=()=>P&&select(P.pos+1);

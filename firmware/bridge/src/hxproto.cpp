@@ -103,6 +103,7 @@ static void send(Channel &c, uint8_t cmd, const uint8_t *body, size_t n, bool ha
   memcpy(pkt + 12, &arg, 4);
   if (n) memcpy(pkt + 16, body, n);
   if (!usbh::send(pkt, (total + 3) & ~3u)) c.fails++;
+  else if (cmd & 0x04) c.txCount += n;
   if (!handshake) c.seq++;
 }
 
@@ -123,6 +124,11 @@ static void onMessage(Channel &c) {
     mpack_node_t payload = mpHas(d, 106) ? mpGet(d, 106) : d;
     if (notifyFn) notifyFn(ev, payload, t.root);
     return;
+  }
+  if (tune.verbose && mpHas(t.root, 102) && mpHas(t.root, 103)) {
+    String s;
+    mpToText(t.root, s, 120);
+    logf("%s <- reply %s (pending tx %u, done %d)", c.name, s.c_str(), (unsigned)pendingTx, replyDone);
   }
   if (pendingCh == &c && !replyDone && mpHas(t.root, 102) && mpInt(mpGet(t.root, 102)) == pendingTx) {
     memcpy(replyBuf, c.msg, c.have);
@@ -154,7 +160,10 @@ static void onPacket(const usbh::Pkt &p) {
     else c.gotClose = true;
     return;
   }
-  if (cmd & 0x08) c.acksIn++;
+  if (cmd & 0x08) {
+    c.acksIn++;
+    memcpy(&c.lastAckArg, p.data + 12, 4);
+  }
   if (L <= 8) {
     if (cmd & 0x10) c.keepalivesIn++;
     if (cmd == 0x08) c.emptyAcks++;
@@ -280,6 +289,7 @@ bool open(Channel &c) {
   c.up = false;
   c.seq = 2;
   c.rx = 0;
+  c.txCount = 0;
   c.need = c.have = 0;
   c.fails = 0;
   c.mute = false;
@@ -296,6 +306,7 @@ bool open(Channel &c) {
       closeStale(c);
       c.seq = 2;
       c.rx = 0;
+      c.txCount = 0;
     }
   }
   if (!ok) {
@@ -320,13 +331,14 @@ bool open(Channel &c) {
 
 // Requests longer than one packet go out in pieces. At full speed every host packet must fit in
 // one short USB packet (under the 64-byte max packet size): a single 90-byte request stalls the
-// channel (it stops answering, even keepalives, until reopened). So pieces are 60 bytes: the
-// first carries the inner header and 36 payload bytes, each following cmd 0x04 packet 44 more
-// from byte 16. A 2-piece request works. Streams of 512+ bytes do not: whether in 64- or
-// 60-byte pieces, the Stomp sends no ack and then NAKs everything until it is power-cycled
-// (a USB replug is not enough). See MAX_SAFE below.
+// channel until it is reopened. So each packet carries at most 44 bytes after its 16-byte header.
+// The Stomp takes the stream in 512-byte windows (counting the 8-byte inner header): no packet
+// may cross a window boundary, and the next window may only start after the Stomp's ack (a
+// packet with the 0x08 bit) for the previous one. A packet that crosses a boundary gets no ack,
+// and the Stomp then NAKs everything until it is power-cycled (a USB replug is not enough).
+// Tested up to 8 KB (2026-12-11).
 static uint8_t txBuf[12288];
-static const size_t FIRST_CHUNK = 60 - 16 - 8, NEXT_CHUNK = 60 - 16;
+Tune tune;
 
 int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   if (!c.up) return -2;
@@ -349,12 +361,8 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   else mpack_write_nil(&w);
   mpack_finish_map(&w);
   size_t n = mpack_writer_buffer_used(&w);
-  // At full speed the Stomp stops taking data after about 512 bytes of a message (no ack, then
-  // it NAKs everything until it is power-cycled), so how HX Edit paces long messages there is
-  // still unknown. Until a full-speed capture shows it, longer requests are refused.
-  static const size_t MAX_SAFE = 256;
-  if (mpack_writer_destroy(&w) != mpack_ok || n > MAX_SAFE) {
-    logf("%s: op %d request too big (%u B, max %u at full speed for now)", c.name, op, (unsigned)n, (unsigned)MAX_SAFE);
+  if (mpack_writer_destroy(&w) != mpack_ok || n > tune.maxReq) {
+    logf("%s: op %d request too big (%u B, max %u)", c.name, op, (unsigned)n, (unsigned)tune.maxReq);
     return -3;
   }
   uint32_t len = n;
@@ -362,28 +370,43 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   pendingCh = &c;
   pendingTx = tx;
   replyDone = false;
-  size_t first = n < FIRST_CHUNK ? n : FIRST_CHUNK;
-  uint32_t a0 = c.acksIn;
-  send(c, 0x04, body, 8 + first);
-  size_t window = 8 + first;
-  for (size_t off = first; off < n && c.up; off += NEXT_CHUNK) {
-    if (window >= 512) {
+  // body = inner header + payload, sent in slices of tune.piece bytes (one packet each). With a
+  // window, a slice never crosses a window boundary and the host waits for the device's ack
+  // (any packet with the 0x08 bit) at each boundary.
+  const size_t total = 8 + n;
+  size_t pos = 0, win = 0, packets = 0;
+  uint32_t a0 = c.acksIn, tSend = millis();
+  while (pos < total && c.up) {
+    size_t k = total - pos < tune.piece ? total - pos : tune.piece;
+    if (tune.window && tune.align && k > tune.window - win) k = tune.window - win;
+    send(c, 0x04, body + pos, k);
+    pos += k;
+    win += k;
+    packets++;
+    if (tune.gapMs) {
+      uint32_t g = millis();
+      while (millis() - g < tune.gapMs) pump(1);
+    }
+    if (pos < total && (tune.ackEach || (tune.window && win >= tune.window))) {
       uint32_t t = millis();
-      while (c.acksIn == a0 && millis() - t < 1000 && c.up && usbh::ready()) pump(5);
+      while (c.acksIn == a0 && millis() - t < tune.ackWait && c.up && usbh::ready()) pump(2);
       if (c.acksIn == a0) {  // stop rather than overfill the Stomp's buffer
-        logf("%s: op %d: no ack after %u of %u bytes; giving up", c.name, op, (unsigned)off, (unsigned)n);
+        logf("%s: op %d: no ack after %u of %u bytes (%u packets); giving up", c.name, op, (unsigned)pos, (unsigned)total, (unsigned)packets);
         pendingCh = nullptr;
         c.fails++;
         return -1;
       }
+      if (tune.verbose) logf("%s: ack at %u/%u: device has %u, sent %u", c.name, (unsigned)pos, (unsigned)total, (unsigned)(c.lastAckArg - 0x1000), (unsigned)c.txCount);
       a0 = c.acksIn;
-      window -= 512;
+      win = tune.window && win >= tune.window ? win - tune.window : 0;
     }
-    size_t k = n - off < NEXT_CHUNK ? n - off : NEXT_CHUNK;
-    send(c, 0x04, body + 8 + off, k);
-    window += k;
   }
-  if (n > first) logf("%s: op %d sent in %u packets (%u B)", c.name, op, (unsigned)(1 + (n - first + NEXT_CHUNK - 1) / NEXT_CHUNK), (unsigned)n);
+  if (tune.verbose && packets > 1) {  // the ack for the last part, if one comes
+    uint32_t t = millis();
+    while (c.acksIn == a0 && millis() - t < 300) pump(2);
+    logf("%s: end: device has %u, sent %u%s", c.name, (unsigned)(c.lastAckArg - 0x1000), (unsigned)c.txCount, c.acksIn == a0 ? " (no final ack)" : "");
+  }
+  if (packets > 1) logf("%s: op %d sent: %u B in %u packets, %u ms", c.name, op, (unsigned)total, (unsigned)packets, (unsigned)(millis() - tSend));
   uint32_t acks0 = c.emptyAcks;
   uint32_t t0 = millis(), lastPoll = millis();
   while (!replyDone && millis() - t0 < timeoutMs && c.up && usbh::ready()) {

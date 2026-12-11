@@ -32,7 +32,8 @@ struct Channel {
   uint32_t rx = 0;
   size_t need = 0, have = 0;
   bool gotHandshake = false, gotClose = false;
-  uint32_t acksIn = 0;  // packets with the ack bit (0x08) set: 0x08, 0x0C, 0x18
+  uint32_t acksIn = 0;
+  uint32_t txCount = 0, lastAckArg = 0;  // data bytes sent; the device's arg (0x1000 + bytes it got)  // packets with the ack bit (0x08) set: 0x08, 0x0C, 0x18
   bool staleTried = false;  // the 256-seq stale close runs once per connection
   uint32_t openFails = 0;
   uint32_t msgCount = 0, lastRx = 0, lastKeepalive = 0;
@@ -66,6 +67,13 @@ void keepalives();
 // Returns the reply's status (103; 0 = done, 1 = async) or a negative error:
 // -1 timeout, -2 channel down, -3 request too big. The reply bytes stay valid until the next
 // request; read them with replyTree().
+// How long requests are split and paced (adjustable at run time through /api/tune while the
+// full-speed rules are being worked out). piece = body bytes per packet (packet = piece + 16).
+struct Tune {
+  uint16_t piece = 44, window = 512, ackWait = 1000, gapMs = 0, maxReq = 12000;
+  bool align = true, ackEach = false, verbose = false;
+};
+extern Tune tune;
 int request(Channel &c, uint8_t op, const ArgsFn &args = nullptr, uint32_t timeoutMs = 3000);
 const uint8_t *replyData();
 size_t replyLen();
