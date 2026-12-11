@@ -375,9 +375,10 @@ String presetText() {
     if (b.special) o["special"] = true;
     auto params = [&](JsonArray ps, const Param *pv, int n, int np, const MInfo *mi, int base) {
       for (int k = 0; k < n && k < MAX_PARAMS; k++) {
+        const PRow *r = mi ? rowFor(np, *mi, k) : nullptr;
+        if (r && r->name.startsWith("#") && !r->disp.length()) continue;  // internal (HX Edit hides it too)
         JsonObject p = ps.add<JsonObject>();
         p["i"] = base + k;
-        const PRow *r = mi ? rowFor(np, *mi, k) : nullptr;
         float v = pv[k].v;
         if (pv[k].t == V_BOOL) p["value"] = v != 0;
         else if (pv[k].t == V_INT) p["value"] = (int)lroundf(v);
@@ -589,6 +590,7 @@ void tModelInfo(Ctx &x) {
   d["category"] = m.cat;
   JsonArray ps = d["params"].to<JsonArray>();
   for (auto &r : m.p) {
+    if (r.name.startsWith("#") && !r.disp.length()) continue;  // internal (HX Edit hides it too)
     JsonObject o = ps.add<JsonObject>();
     o["name"] = r.name;
     o["min"] = r.lo;

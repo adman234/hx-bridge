@@ -32,7 +32,7 @@ Setup should feel like other smart-home devices:
 
 ## Next
 
-1. **Guided session with the USB cable on the PC** (Adam moves the cable): HX Edit "Create Backup" (.hxb: presets, IRs, global settings), an `.hlx` export of CLAUDE TEST with DL4 Multihead, Nonlinear and Feedbacker blocks (names the `#n` params), and HX Edit's Device Settings / the Stomp's Global Settings screens changed one by one to name more global ids.
+1. **Cable session, second try** (`docs/sessions/cable.txt`; the 2026-12-11 run lost its capture: USBPcap stopped writing on every hub 86 s in, before HX Edit connected, so check that the pcap files keep growing during the session): capture HX Edit's "Create Backup" (.hxb), which reads the IRs back and would make IR deletes undoable, and Device Settings changed **one at a time** to name global ids. The Multi-Head `#n` question is settled (internal params, now hidden). All global settings were unchanged after that session (compared with the morning's op 24 scan).
 2. **Preview a whole preset** through MCP (op 21 with a blob the agent builds or edits): needs a blob encoder (`tools/blob.py` only decodes).
 3. Add dual blocks from the page (MCP can already).
 4. **Setup and flash site** (milestone 3), as described above. The fallback AP should start only when home Wi-Fi fails (today it is always on).

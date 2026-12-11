@@ -101,7 +101,7 @@ Add it to Claude Code: `claude mcp add --transport http hx-bridge http://hx-brid
 ## Not done yet
 
 - The page can't add dual blocks (MCP can, with `model2`).
-- A handful of params show as `#n` because HX Edit's catalog has no name for them (DL4 Multihead, Nonlinear, Feedbacker): an `.hlx` export from HX Edit would name them.
+- Params the catalog has no name or type for (Multi-Head's #9–#13: one bool and four values at −120) are hidden on the page and in MCP. HX Edit doesn't show or export them either (checked with an `.hlx` export, 2026-12-11).
 - Most global settings have no name yet, so only Tempo and the Global EQ can be written.
 - No auth on `/mcp` or the page; LAN only.
 - Setup/flash site, fallback-AP logic (the AP is simply always on).

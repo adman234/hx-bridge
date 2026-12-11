@@ -1,0 +1,17 @@
+# Cable session (2026-12-11): HX Edit backup (presets, IRs, globals), a Multi-Head export, Device Settings.
+# Save every file into the capture folder this script printed. CLAUDE TEST (preset 14) gets a
+# Multi-Head saved into it; Claude puts the original back from the bridge afterwards.
+# Format: label | what to do
+open | Open HX Edit, let it connect, and load CLAUDE TEST (preset 14)
+backup | Make a full backup: File menu > Create Backup (tick everything it offers: presets, IRs, global settings, favorites) and save the .hxb into the capture folder. Wait until it says it's done
+multihead | Click the Chorus block (the last block on the top row) and change its model to Delay > Multi-Head
+save | Press Ctrl+S to save that into CLAUDE TEST (keep the name)
+export | Export CLAUDE TEST to a .hlx file into the capture folder (File > Export Preset, or right-click it in the list > Export)
+devset open | Open HX Edit's Device Settings window (the gear button, or the menu). If there is none, press s here and for the next steps
+devset exp | Change the first EXP / Tip-Ring setting to another value, then back to what it was. Use n to note its name if it isn't obvious
+devset fs | Change the next footswitch / Tap / FS function setting to another value, then back. n to note which one
+devset fs2 | If there is another footswitch-function setting, change it and back (s if none)
+devset fs3 | If there is yet another setting in that window, change it and back (s if none)
+devset cabs | Toggle Link Dual Cabs (or the last setting left), then back
+devset close | Close the Device Settings window
+quit | Close HX Edit completely (so it lets go of the Stomp cleanly)

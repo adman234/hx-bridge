@@ -153,6 +153,8 @@ function meta(b,k){const h2=k>=64,mi=model(h2?b.m2:b.m);const v=b.v[k];const r=h
  if(typeof v=='boolean')return{n:nm,vt:2,min:0,max:1,d:''};
  if(Number.isInteger(v)&&Math.abs(v)<64)return{n:nm,vt:0,min:Math.min(0,v),max:Math.max(10,v),d:''};
  const lo=v<0?Math.floor(v*2):0,hi=v>1?Math.ceil(v*2):1;return{n:nm,vt:1,min:lo,max:hi,d:''}}
+// Params the catalog has no name or type for (Multi-Head's internal ones): HX Edit hides them too.
+function hiddenP(b,k){const h2=k>=64,mi=model(h2?b.m2:b.m),r=h2?crow({np:b.np2},mi,k-64):crow(b,mi,k);return!!(r&&r[1]==null&&/^#\d/.test(r[0]))}
 function hz(v){return v>=1000?(v/1000).toFixed(v>=10000?1:2)+' kHz':Math.round(v)+' Hz'}
 // HX Edit's display specs (catalog "d", from HelixControls.json): choice names, printf formats
 // per value range, scaling. Falls back to the guesses below for types without a spec.
@@ -252,7 +254,7 @@ function renderEditor(){const e=$('editor');const b=blk(sel);
    else if(a=='m')pickModel(b.s,true);else if(confirm('Delete '+mi.n+'?'))send({t:'del',s:b.s})}})}
  e.querySelector('.tt b').textContent=b.x?ION[b.x]:bname(b);e.querySelector('.tt span').textContent=b.x?(b.x=='split'||b.x=='join'?mi.n:'fixed'):(CATN[mi.c]||mi.c||'block')+' · slot '+b.s+(cat?'':' · model '+b.m);
  const sw=e.querySelector('.sw');sw.hidden=!!b.x;sw.classList.toggle('on',b.on);sw.onclick=()=>toggle(b);
- const ks=$('knobs');let h2=false;b.v.forEach((v,k)=>{if(k>=64&&!h2){h2=true;const h=document.createElement('div');h.className='khead';h.textContent=model(b.m2).n;ks.appendChild(h)}ks.appendChild(control(b,k))})}
+ const ks=$('knobs');let h2=false;b.v.forEach((v,k)=>{if(hiddenP(b,k))return;if(k>=64&&!h2){h2=true;const h=document.createElement('div');h.className='khead';h.textContent=model(b.m2).n;ks.appendChild(h)}ks.appendChild(control(b,k))})}
 const A0=135,A1=405;
 function arc(a0,a1,r){const p=a=>[36+r*Math.cos(a*Math.PI/180),36+r*Math.sin(a*Math.PI/180)];const[s,e]=[p(a0),p(a1)];return`M${s[0].toFixed(2)} ${s[1].toFixed(2)}A${r} ${r} 0 ${a1-a0>180?1:0} 1 ${e[0].toFixed(2)} ${e[1].toFixed(2)}`}
 function control(b,k){const m=meta(b,k),w=document.createElement('div');w.className='knob';w.id='k'+k;
