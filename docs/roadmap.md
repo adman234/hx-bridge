@@ -23,7 +23,7 @@ Setup should feel like other smart-home devices:
 
 ## Current state (2026-12-11, night)
 
-- `firmware/bridge`: phone web page, live over WebSocket. Presets, snapshots, block on/off, parameter knobs with HX Edit's names and units (dual blocks, loopers, input/output/split/merge included), an edit mode (add, replace, delete, move/swap blocks), saving into any preset, rename/copy/swap of stored presets, an undo log for every stored-preset and global change, Global EQ and tempo, and IR management (list, import a .wav, delete). Own AP, home Wi-Fi, `hx-bridge.local`, OTA, `/log`.
+- `firmware/bridge`: phone web page, live over WebSocket. Presets, snapshots, block on/off, parameter knobs with HX Edit's names and units (dual blocks, loopers, input/output/split/merge included), an edit mode (add, replace, delete, move/swap blocks), saving into any preset, rename/copy/swap of stored presets, an undo log for every stored-preset and global change, Global EQ and tempo, IR management (list, import a .wav, delete; all undoable), and every device setting by name (read-only). Own AP, home Wi-Fi, `hx-bridge.local`, OTA, `/log`.
 - **MCP endpoint** at `/mcp`: 23 tools, tested with the official MCP Python SDK (`tools/mcp_smoke.py`).
 - Writes to stored data follow the rules in `firmware/bridge/README.md` (name the expected preset, undo log, global table, IR use check). Adam lifted the CLAUDE TEST-only rule and allowed safe global settings management on 2026-12-11; CLAUDE TEST stays the place for experiments.
 - PC tools: `backup_presets.py` (all presets to `backups/`, restore), `irs.py` (list, import .wav, delete).
@@ -32,7 +32,7 @@ Setup should feel like other smart-home devices:
 
 ## Next
 
-1. **Cable session, second try** (`docs/sessions/cable.txt`; the 2026-12-11 run lost its capture: USBPcap stopped writing on every hub 86 s in, before HX Edit connected, so check that the pcap files keep growing during the session): capture HX Edit's "Create Backup" (.hxb), which reads the IRs back and would make IR deletes undoable, and Device Settings changed **one at a time** to name global ids. The Multi-Head `#n` question is settled (internal params, now hidden). All global settings were unchanged after that session (compared with the morning's op 24 scan).
+1. **Writable device settings.** Every global setting is named now (HX Edit's table, G lines in `models.tsv`), but the table has no ranges or option names, so only Global EQ and tempo can be changed. Map the options for the useful ones (tuner reference, tempo select, snapshot edits/mode, footswitch functions, displays, inputs/outputs) on the Stomp itself: change a setting in its Global Settings screens while the bridge logs notification 22, and note what each value is called.
 2. **Preview a whole preset** through MCP (op 21 with a blob the agent builds or edits): needs a blob encoder (`tools/blob.py` only decodes).
 3. Add dual blocks from the page (MCP can already).
 4. **Setup and flash site** (milestone 3), as described above. The fallback AP should start only when home Wi-Fi fails (today it is always on).

@@ -9,13 +9,32 @@ namespace models {
 static uint8_t kinds[MAX_ID];
 static int n = 0;
 
+struct GName {
+  uint16_t id;
+  uint16_t flags;
+  char name[28];
+};
+static const int MAX_G = 192;
+static GName gnames[MAX_G];
+static int ng = 0;
+
 void begin() {
   memset(kinds, 255, sizeof kinds);
   n = 0;
+  ng = 0;
   File f = LittleFS.open(PATH, "r");
   if (!f) return;
   while (f.available()) {
     String l = f.readStringUntil('\n');
+    if (l.length() >= 4 && l[0] == 'G' && ng < MAX_G) {  // G id name type flags
+      int a = l.indexOf('\t', 2), b = l.indexOf('\t', a + 1), c = l.indexOf('\t', b + 1);
+      if (a < 0 || b < 0) continue;
+      GName &g = gnames[ng++];
+      g.id = l.substring(2, a).toInt();
+      strlcpy(g.name, l.substring(a + 1, b).c_str(), sizeof g.name);
+      g.flags = c > 0 ? l.substring(c + 1).toInt() : 0;
+      continue;
+    }
     if (l.length() < 4 || l[0] != 'M') continue;
     int a = l.indexOf('\t', 2), b = l.indexOf('\t', a + 1);
     if (a < 0 || b < 0) continue;
@@ -25,7 +44,21 @@ void begin() {
       n++;
     }
   }
-  logf("model table: %d models", n);
+  logf("model table: %d models, %d global names", n, ng);
+}
+
+static const GName *gfind(int id) {
+  for (int i = 0; i < ng; i++)
+    if (gnames[i].id == id) return &gnames[i];
+  return nullptr;
+}
+const char *globalName(int id) {
+  const GName *g = gfind(id);
+  return g ? g->name : nullptr;
+}
+int globalFlags(int id) {
+  const GName *g = gfind(id);
+  return g ? g->flags : -1;
 }
 
 bool ready() { return n > 0; }

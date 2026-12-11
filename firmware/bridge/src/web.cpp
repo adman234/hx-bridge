@@ -119,12 +119,16 @@ String undoJson() {
     JsonObject o = a.add<JsonObject>();
     o["seq"] = list[i].seq;
     if (list[i].group != list[i].seq) o["group"] = list[i].group;
-    o["kind"] = list[i].kind == store::U_PRESET ? "preset" : "global";
+    uint8_t k = list[i].kind;
+    o["kind"] = k == store::U_PRESET ? "preset" : k == store::U_IR ? "ir" : "global";
     o["what"] = list[i].what;
     o["undone"] = list[i].undone;
-    if (list[i].kind == store::U_PRESET) {
+    if (k == store::U_PRESET) {
       o["pos"] = list[i].pos;
       o["name"] = list[i].name;
+    } else if (k == store::U_IR) {
+      o["slot"] = list[i].pos + 1;  // IR slots count from 1 everywhere outside the bridge
+      if (list[i].len) o["name"] = list[i].name;  // cut to 19 characters; no name = the slot was empty
     } else {
       o["id"] = list[i].id;
       o["old"] = list[i].value;
@@ -179,6 +183,27 @@ String globalsJson() {
       int sp = msg.lastIndexOf(' ');
       o["value"] = msg.substring(sp + 1).toFloat();
     }
+  }
+  // Every other named setting, read-only (names from HX Edit's table, in models.tsv).
+  Cmd c;
+  c.kind = C_GALL;
+  int st;
+  String msg;
+  if (bridgeRun(c, 5000, st, msg) && st >= 0) {
+    static store::GlobalVal v[200];
+    int nv = globalCache(v, 200);
+    JsonArray s = d["settings"].to<JsonArray>();
+    for (int i = 0; i < nv; i++) {
+      const char *nm = models::globalName(v[i].id);
+      if (!nm || store::globalDef(v[i].id) || models::globalFlags(v[i].id) & 256) continue;  // unnamed, writable (above) or device state
+      JsonObject o = s.add<JsonObject>();
+      o["id"] = v[i].id;
+      o["name"] = nm;
+      if (v[i].vtype == 2) o["value"] = v[i].value != 0;
+      else if (v[i].vtype == 0) o["value"] = (long)v[i].value;
+      else o["value"] = v[i].value;
+    }
+    if (!models::globalName(0)) d["note"] = "upload models.tsv (tools/make_catalog.py --upload) for the setting names";
   }
   return serialize(d);
 }

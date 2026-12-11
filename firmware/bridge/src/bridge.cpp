@@ -559,6 +559,16 @@ size_t xferLen = 0;
 static store::IrInfo irs[store::IR_SLOTS];
 static int nIrs = -1;
 
+static store::GlobalVal gvals[200];
+static int nG = 0;
+int globalCache(store::GlobalVal *out, int max) {
+  lock();
+  int n = min(nG, max);
+  memcpy(out, gvals, sizeof(store::GlobalVal) * n);
+  unlock();
+  return n;
+}
+
 int irCache(store::IrInfo *out, int max) {
   lock();
   int n = min(nIrs, max);
@@ -639,9 +649,12 @@ static void runIrCmd(const Cmd &c) {
   if (p) cur = *p;
   if (c.kind == C_IRDEL) {
     if (!irCheck(c, p ? &cur : nullptr, true)) return;
+    char what[40];
+    snprintf(what, sizeof what, "delete IR %d", c.a + 1);
+    if (!store::rememberIr(c.a, what)) { finish(c, -1, "could not back up IR %d first; nothing changed", c.a + 1); return; }
     int st = store::irDelete(c.a);
     refreshIrs();
-    if (st == 0) finish(c, 0, "deleted IR %d \"%s\"", c.a + 1, cur.name);
+    if (st == 0) finish(c, 0, "deleted IR %d \"%s\" (undo keeps it)", c.a + 1, cur.name);
     else finish(c, -1, "delete of IR %d failed (%d)", c.a + 1, st);
     return;
   }
@@ -656,11 +669,14 @@ static void runIrCmd(const Cmd &c) {
   if (!data || len != store::IR_BYTES) { free(data); finish(c, -1, "import: need %u bytes of samples", (unsigned)store::IR_BYTES); return; }
   if (!cleanName(c.name, nm, sizeof nm, store::IR_NAME - 1)) { free(data); finish(c, -1, "import: the IR needs a name"); return; }
   if (!irCheck(c, p ? &cur : nullptr, false)) { free(data); return; }
+  char what[40];
+  snprintf(what, sizeof what, "import IR %d", c.a + 1);
+  if (!store::rememberIr(c.a, what, !p)) { free(data); finish(c, -1, "could not back up IR slot %d first; nothing changed", c.a + 1); return; }
   int st = store::irImport(c.a, nm, data);
   free(data);
   refreshIrs();
   const store::IrInfo *now = irAt(c.a);
-  if (st == 0 && now) finish(c, 0, "imported IR %d \"%s\"", c.a + 1, now->name);
+  if (st == 0 && now) finish(c, 0, "imported IR %d \"%s\"%s", c.a + 1, now->name, p ? " (undo keeps the old one)" : "");
   else finish(c, -1, "import into IR slot %d failed (%d)", c.a + 1, st);
 }
 
@@ -969,7 +985,20 @@ static void runCommand(const Cmd &c) {
       char m[120];
       int st = store::undo((uint32_t)c.v, m, sizeof m);
       afterWrite();
+      if (strstr(m, "IR ")) refreshIrs();  // an IR entry was put back
       finish(c, st == 0 ? 0 : -1, "%s", m);
+      break;
+    }
+    case C_GALL: {
+      static store::GlobalVal tmp[200];
+      int n = store::readAllGlobals(tmp, 200);
+      if (n >= 0) {
+        lock();
+        memcpy(gvals, tmp, sizeof(store::GlobalVal) * n);
+        nG = n;
+        unlock();
+        finish(c, 0, "%d global settings", n);
+      } else finish(c, -1, "reading the global settings failed (%d)", n);
       break;
     }
     case C_GREAD: {

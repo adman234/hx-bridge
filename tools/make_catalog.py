@@ -17,6 +17,11 @@ Parameter order: a block's value list (preset key 0.22[n].20.11.4) holds the var
 params in Helix.sym order, then its "@" params (e.g. @mic) in *.models order, leaving out
 @enabled (the block's on/off, key 10), @bypassvolume and @stereo. --check compares value counts
 with every captured blob; --sweep compares counts and defaults with the Stomp's op 40 replies.
+
+Global setting names (G lines in models.tsv) come from tables inside HX Edit.exe: 24-byte records
+{name pointer, id, type, float default, int default, flags}, ending at id 0xFFFF. HX Edit picks a
+table by device id in code (cmp edi, 0x0021000B = HX Stomp XL; mov edi, table). Checked against
+the Stomp's op 85 dump and HX Edit's .hxb backup on 2026-12-11: all 127 names, values matched.
 """
 import argparse
 import glob
@@ -29,6 +34,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RES = Path(r"C:\Program Files (x86)\Line6\HX Edit\res")
+EXE = RES.parent / "HX Edit.exe"
+STOMP_XL = 0x0021000B  # device id (op 0 / .hxb "device")
 SWEEP = ROOT / "captures" / "model-sweep.json"  # tools/map_models.py sweep
 # "@" params that are block settings rather than entries in the block's value list.
 BLOCK_LEVEL = {"@enabled", "@bypassvolume", "@stereo"}
@@ -269,8 +276,8 @@ SPEC_KEYS = ("format", "formatUnits", "minimumValue", "maximumValue", "dspToDisp
              "dspToDisplayIntegerOffset", "isDiscrete")
 
 
-def build_tsv(cat):
-    """A flat text table for the bridge itself (block adding, MCP lookups by name)."""
+def build_tsv(cat, globals_=()):
+    """A flat text table for the bridge itself (block adding, MCP lookups by name, global names)."""
     clean = lambda t: str(t).replace("\t", " ").replace("\n", " ").replace("|", "/").replace("~", "-")
     lines = ["#hx-models 1"]
     used = set()
@@ -289,7 +296,75 @@ def build_tsv(cat):
         keep = {k: spec[k] for k in SPEC_KEYS if k in spec}
         if keep:
             lines.append("\t".join(["J", dt, json.dumps(keep, separators=(",", ":"), ensure_ascii=True)]))
+    seen = set()
+    for gid, name, typ, flags in globals_:
+        if name in seen:  # HX Edit names both 91 and 92 TunerString4
+            name = f"{name}_{gid}"
+        seen.add(name)
+        lines.append("\t".join(["G", str(gid), name, str(typ), str(flags)]))
     return ("\n".join(lines) + "\n").encode()
+
+
+def load_globals():
+    """[(id, name, type, flags)] for the HX Stomp XL's System and DSP settings, or [] if not found."""
+    import struct
+    try:
+        d = EXE.read_bytes()
+    except OSError as e:
+        print(f"global names: {e}")
+        return []
+    pe = struct.unpack_from("<I", d, 0x3C)[0]
+    nsec, optsz = struct.unpack_from("<H", d, pe + 6)[0], struct.unpack_from("<H", d, pe + 20)[0]
+    base = struct.unpack_from("<I", d, pe + 24 + 28)[0]
+    secs = []
+    for i in range(nsec):
+        o = pe + 24 + optsz + 40 * i
+        vsz, va, rsz, raw = struct.unpack_from("<IIII", d, o + 8)
+        secs.append((va, raw, rsz))
+
+    def at(va):  # file offset of a virtual address, or None
+        for sva, raw, rsz in secs:
+            if 0 <= va - base - sva < rsz:
+                return raw + va - base - sva
+        return None
+
+    def name(va):
+        f = at(va)
+        if f is None:
+            return None
+        s = d[f:d.find(b"\0", f)]
+        return s.decode() if re.fullmatch(rb"[A-Za-z][A-Za-z0-9_]{1,40}", s) else None
+
+    def table(va):
+        f, out = at(va), []
+        while f is not None and len(out) < 300:
+            nva, tid, typ, _fdef, _idef, flags = struct.unpack_from("<6I", d, f)
+            if tid == 0xFFFF:
+                return out
+            n = name(nva)
+            if not n:
+                return None
+            out.append((tid, n, typ, flags))
+            f += 24
+        return None
+
+    dev = struct.pack("<I", STOMP_XL)
+    # System: "81 FF <dev> BF <table>" (cmp edi, dev; mov edi, table). DSP: "81 FF <dev> 75 xx BF <table>".
+    pats = {"System": re.escape(b"\x81\xff" + dev + b"\xbf") + b"(....)",
+            "DSP": re.escape(b"\x81\xff" + dev) + b"\x75.\xbf(....)"}
+    out = []
+    for what, pat in pats.items():
+        found = None
+        for m in re.finditer(pat, d, re.S):
+            t = table(struct.unpack("<I", m.group(1))[0])
+            if t:
+                found = t
+                break
+        if not found:
+            print(f"global names: no {what} table for the Stomp XL in {EXE.name} (another HX Edit version?)")
+            return []
+        out += found
+    return out
 
 
 def upload(host, path, filename, data):
@@ -320,9 +395,10 @@ def main():
         sys.exit(1)
     if a.sweep and not check_sweep(cat):
         sys.exit(1)
-    tsv = build_tsv(cat)
+    globals_ = load_globals()
+    tsv = build_tsv(cat, globals_)
     (ROOT / "data" / "models.tsv").write_bytes(tsv)
-    print(f"models.tsv: {len(tsv)} B")
+    print(f"models.tsv: {len(tsv)} B, {len(globals_)} global names")
     if a.upload:
         upload(a.upload, "/catalog", "catalog.json.gz", gz)
         upload(a.upload, "/models", "models.tsv", tsv)

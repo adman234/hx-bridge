@@ -1,3 +1,4 @@
+# Superseded by backup.txt (HX Edit has no Device Settings window; its backup gave the IR read and the global names).
 # Cable session (2026-12-11): HX Edit backup (presets, IRs, globals), a Multi-Head export, Device Settings.
 # Save every file into the capture folder this script printed. CLAUDE TEST (preset 14) gets a
 # Multi-Head saved into it; Claude puts the original back from the bridge afterwards.

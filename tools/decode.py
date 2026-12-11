@@ -270,13 +270,18 @@ def main():
                         hit, desc = (x.bus, x.dev), dd
                         break
         if hit:
+            # A hub restarted by capture-admin.ps1 writes more files (hub3-2.pcap ...): keep them all.
+            if target and hit != target:
+                print(f"{p.name}: HX device re-enumerated at bus {hit[0]} address {hit[1]}")
             target = hit
-            packets = [x for x in pk if (x.bus, x.dev) == hit]
-            print(f"{p.name}: HX device at bus {hit[0]} address {hit[1]}, {len(packets)} USB packets")
+            mine = [x for x in pk if (x.bus, x.dev) == hit]
+            packets += mine
+            print(f"{p.name}: HX device at bus {hit[0]} address {hit[1]}, {len(mine)} USB packets")
         else:
             print(f"{p.name}: no HX device")
     if not target:
         raise SystemExit("HX device not found. Was the Stomp connected and on during the capture?")
+    packets.sort(key=lambda x: x.ts)
 
     for x in packets:
         if x.xfer == 2 and x.data and x.data[1:2] == b"\x02":

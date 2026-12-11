@@ -6,6 +6,7 @@
 
 #include "hxproto.h"
 #include "log.h"
+#include "models.h"
 #include "mp.h"
 #include "state.h"
 
@@ -172,12 +173,64 @@ int irList(IrInfo *out, int max) {
   return n;
 }
 
-int irImport(int slot, const char *name, const uint8_t *data) {
-  if (slot < 0 || slot >= IR_SLOTS || !data) return -20;
-  // 113: a checksum the Stomp checks (it drops the IR quietly if it's wrong): the sum of the
-  // 2048 samples read as little-endian uint32, modulo 2^32.
+// 113: a checksum the Stomp checks (it drops an import quietly if it's wrong, and op 12 reports
+// it): the sum of the 2048 samples read as little-endian uint32, modulo 2^32.
+static uint32_t irSum(const uint8_t *data) {
   uint32_t tag = 0;
   for (size_t i = 0; i < IR_BYTES; i += 4) tag += (uint32_t)data[i] | (uint32_t)data[i + 1] << 8 | (uint32_t)data[i + 2] << 16 | (uint32_t)data[i + 3] << 24;
+  return tag;
+}
+
+int irRead(int slot, char *name, size_t nameCap, uint8_t *data) {
+  if (slot < 0 || slot >= IR_SLOTS || !data) return -20;
+  if (section(true) < 0) return -21;
+  // op 12 {112}: {112, 113 checksum, 109 name, 114, 115, 123, 124, 125}, as HX Edit's backup asks
+  auto slotArg = [slot](mpack_writer_t *w) {
+    mpack_start_map(w, 1);
+    mpack_write_uint(w, 112);
+    mpack_write_uint(w, slot);
+    mpack_finish_map(w);
+  };
+  int st = hx::request(hx::cfg, 12, slotArg, 4000);
+  uint32_t want = 0;
+  if (st == 0) {
+    MpTree t(hx::replyData(), hx::replyLen());
+    mpack_node_t r = mpGet(t.root, 104);  // the reply's result
+    mpack_node_t sum = mpGet(r, 113);
+    if (nameCap) *name = 0;
+    mpStr(mpGet(r, 109), name, nameCap);
+    // An empty slot answers status 0 too: {113: 0, 109: "\0", 114: 0, 115: 1}.
+    if (mpType(sum) != mpack_type_uint || !name[0] || mpInt(mpGet(r, 114)) == 0) st = 1;
+    else want = (uint32_t)mpack_node_u64(sum);
+  } else st = st > 0 ? -100 - st : st;
+  if (st == 0) {
+    // op 11 {112, 101: 2}: {104: the 8192 bytes}
+    st = hx::request(hx::cfg, 11, [slot](mpack_writer_t *w) {
+      mpack_start_map(w, 2);
+      mpack_write_uint(w, 112);
+      mpack_write_uint(w, slot);
+      mpack_write_uint(w, 101);
+      mpack_write_uint(w, 2);
+      mpack_finish_map(w);
+    }, 6000);
+    if (st == 0) {
+      MpTree t(hx::replyData(), hx::replyLen());
+      mpack_node_t b = mpGet(t.root, 104);
+      mpack_type_t ty = mpType(b);
+      if ((ty == mpack_type_str || ty == mpack_type_bin) && mpack_node_data_len(b) == IR_BYTES) {
+        memcpy(data, mpack_node_data(b), IR_BYTES);
+        if (irSum(data) != want) st = -24;  // not what op 12 described
+      } else st = -23;
+    } else if (st > 0) st = -100 - st;
+  }
+  section(false);
+  if (st < 0) logf("store: read IR %d failed (%d)", slot, st);
+  return st;
+}
+
+int irImport(int slot, const char *name, const uint8_t *data) {
+  if (slot < 0 || slot >= IR_SLOTS || !data) return -20;
+  uint32_t tag = irSum(data);
   if (section(true) < 0) return -21;
   int st = requestDone(hx::cfg, 9, [&](mpack_writer_t *w) {
     mpack_start_map(w, 9);
@@ -289,7 +342,7 @@ static bool loadEntry(uint32_t seq, UndoInfo &u, uint8_t **blob) {
   if (ok && blob) {
     *blob = nullptr;
     if (u.len) {
-      *blob = u.len <= MAX_BLOB ? (uint8_t *)malloc(u.len) : nullptr;
+      *blob = u.len <= MAX_BLOB || (u.kind == U_IR && u.len == IR_NAME + IR_BYTES) ? (uint8_t *)malloc(u.len) : nullptr;
       ok = *blob && f.read(*blob, u.len) == u.len;
       if (!ok && *blob) {
         free(*blob);
@@ -340,6 +393,27 @@ bool rememberGlobal(uint16_t id, uint8_t vtype, float old, const char *what) {
   return saveEntry(u, nullptr);
 }
 
+bool rememberIr(int slot, const char *what, bool knownEmpty) {
+  static const size_t PAYLOAD = IR_NAME + IR_BYTES;
+  uint8_t *p = (uint8_t *)calloc(1, PAYLOAD);
+  if (!p) return false;
+  int st = knownEmpty ? 1 : irRead(slot, (char *)p, IR_NAME, p + IR_NAME);
+  UndoInfo u = {};
+  u.kind = U_IR;
+  u.pos = slot;
+  strlcpy(u.what, what, sizeof u.what);
+  bool ok = false;
+  if (st >= 0) {
+    if (st == 0) strlcpy(u.name, (const char *)p, sizeof u.name);
+    u.len = st == 0 ? PAYLOAD : 0;
+    ok = saveEntry(u, p);
+  }
+  free(p);
+  if (ok) logf("undo #%lu: kept IR slot %d (%s) before: %s", (unsigned long)u.seq, slot, u.len ? u.name : "empty", what);
+  else logf("undo: could not keep IR slot %d (%d)", slot, st);
+  return ok;
+}
+
 int listUndo(UndoInfo *out, int max) {
   int n = 0;
   for (uint32_t s = nextSeq - 1; s >= 1 && n < max; s--) {
@@ -375,8 +449,27 @@ static int undoOne(const UndoInfo &u, const uint8_t *blob, const char *what, cha
     float cur;
     if (readGlobal(u.id, &vt, &cur) == 0) rememberGlobal(u.id, vt, cur, what);
     st = writeGlobal(u.id, u.vtype, u.value);
-    if (st == 0) snprintf(msg, cap, "global setting %u = %g", u.id, u.value);
+    const GlobalDef *gd = globalDef(u.id);
+    const char *gn = gd ? gd->name : models::globalName(u.id);
+    if (st == 0 && gn) snprintf(msg, cap, "%s = %g", gn, u.value);
+    else if (st == 0) snprintf(msg, cap, "global setting %u = %g", u.id, u.value);
     else snprintf(msg, cap, "writing global setting %u failed (%d)", u.id, st);
+  } else if (u.kind == U_IR) {
+    if (!rememberIr(u.pos, what)) {
+      snprintf(msg, cap, "could not back up IR slot %d first; nothing changed", u.pos + 1);
+      return -1;
+    }
+    if (u.len == IR_NAME + IR_BYTES && blob) {
+      char nm[IR_NAME];
+      strlcpy(nm, (const char *)blob, sizeof nm);
+      st = irImport(u.pos, nm, blob + IR_NAME);
+      if (st == 0) snprintf(msg, cap, "IR %d \"%s\"", u.pos + 1, nm);
+      else snprintf(msg, cap, "importing IR %d failed (%d)", u.pos + 1, st);
+    } else {
+      st = irDelete(u.pos);  // the slot was empty before
+      if (st == 0) snprintf(msg, cap, "IR slot %d emptied", u.pos + 1);
+      else snprintf(msg, cap, "emptying IR slot %d failed (%d)", u.pos + 1, st);
+    }
   }
   if (st == 0) markUndone(u.seq);
   return st;
@@ -468,6 +561,49 @@ int readGlobal(uint16_t id, uint8_t *vtype, float *value) {
     default: *vtype = 3; *value = 0; break;  // nil or something else: not writable
   }
   return 0;
+}
+
+static int globalsFrom(mpack_node_t m, GlobalVal *out, int max) {
+  // {group: [{id: value}, ...]}; groups 0 DSP (150-164), 1 Global EQ (190-203), 2 System (0-136).
+  // Group 3 (the tuner) numbers its own ids from 0, so it is left out.
+  if (!mpIsMap(m)) return -23;
+  int n = 0;
+  for (int g = 0; g <= 2; g++) {
+    mpack_node_t a = mpGet(m, g);
+    if (!mpIsArray(a)) continue;
+    for (size_t i = 0; i < mpack_node_array_length(a) && n < max; i++) {
+      mpack_node_t e = mpack_node_array_at(a, i);
+      if (!mpIsMap(e) || mpack_node_map_count(e) != 1) continue;
+      mpack_node_t k = mpack_node_map_key_at(e, 0), v = mpack_node_map_value_at(e, 0);
+      GlobalVal &r = out[n];
+      r.id = (uint16_t)mpInt(k);
+      switch (mpType(v)) {
+        case mpack_type_bool: r.vtype = 2; r.value = mpack_node_bool(v); break;
+        case mpack_type_float: case mpack_type_double: r.vtype = 1; r.value = mpFloat(v); break;
+        case mpack_type_int: case mpack_type_uint: r.vtype = 0; r.value = mpInt(v); break;
+        default: continue;  // nil: not used on this device
+      }
+      n++;
+    }
+  }
+  return n;
+}
+
+int readAllGlobals(GlobalVal *out, int max) {
+  int st = hx::request(hx::editor, 85, [](mpack_writer_t *w) {
+    mpack_start_map(w, 0);
+    mpack_finish_map(w);
+  }, 4000);
+  if (st != 0) return st < 0 ? st : -100 - st;
+  MpTree t(hx::replyData(), hx::replyLen());
+  mpack_node_t b = mpGet(t.root, 104);
+  mpack_type_t ty = mpType(b);
+  if (ty == mpack_type_bin || ty == mpack_type_str) {  // the map comes packed inside a bin, as HX Edit sees it
+    MpTree in((const uint8_t *)mpack_node_data(b), mpack_node_data_len(b));
+    if (!in.ok) return -24;
+    return globalsFrom(in.root, out, max);
+  }
+  return globalsFrom(b, out, max);
 }
 
 int writeGlobal(uint16_t id, uint8_t vtype, float value) {

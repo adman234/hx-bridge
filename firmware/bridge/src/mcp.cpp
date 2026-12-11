@@ -828,7 +828,7 @@ const Tool TOOLS[] = {
      R"({"type":"object","properties":{"a":{"type":"integer","minimum":0,"maximum":127},"b":{"type":"integer","minimum":0,"maximum":127},"expect_name_a":{"type":"string"},"expect_name_b":{"type":"string"}},"required":["a","b","expect_name_a","expect_name_b"]})",
      tSwap, false, true},
     {"list_undo",
-     "The undo log, newest first: every stored-preset and global-setting change the bridge made, with what it "
+     "The undo log, newest first: every stored-preset, IR and global-setting change the bridge made, with what it "
      "replaced. seq identifies an entry for undo.",
      S_NONE, tListUndo, true},
     {"undo",
@@ -836,7 +836,8 @@ const Tool TOOLS[] = {
      "walk back through the history). The current content is logged first, so an undo can be undone by its seq.",
      R"({"type":"object","properties":{"seq":{"type":"integer","minimum":1}}})", tUndo, false, true},
     {"get_globals",
-     "The global settings the bridge can change, with their current values, ranges and units.",
+     "The global settings the bridge can change ('globals': current values, ranges and units), and every other "
+     "named device setting with its value ('settings', read-only: names as HX Edit stores them, e.g. TunerRefFreq).",
      S_NONE, tGetGlobals, true},
     {"set_global",
      "Change a global setting (id from get_globals; only those are allowed, within their range). The old value goes "
@@ -848,7 +849,7 @@ const Tool TOOLS[] = {
      "set_param \"IR Select\" = its slot. New IRs are imported from the bridge's web page or tools/irs.py.",
      S_NONE, tListIrs, true},
     {"delete_ir",
-     "Delete a stored IR. This can't be undone (the Stomp has no way to read an IR back). Refused while a stored "
+     "Delete a stored IR. The bridge reads the IR back first and keeps it in the undo log. Refused while a stored "
      "preset uses it (the check reads every preset, about 10 s) unless force is true; presets that use a deleted IR "
      "lose their cab sound.",
      R"J({"type":"object","properties":{"slot":{"type":"integer","description":"IR slot from list_irs (1-128)"},"expect_name":{"type":"string","description":"The IR's name now, from list_irs"},"force":{"type":"boolean","description":"Delete even if presets use it"}},"required":["slot","expect_name"]})J",
@@ -898,8 +899,7 @@ String handle(const char *body, size_t len) {
           "Controls a Line 6 HX Stomp XL through the HX bridge. Read get_preset first. Edits change the edit buffer "
           "only (selecting another preset discards them) until saved: save_preset writes over a stored preset "
           "(name the preset you expect there), save_to_scratch uses position 13 'CLAUDE TEST' for experiments. "
-          "Every stored-preset and global-setting change is kept in the undo log (list_undo, undo); IR deletes "
-          "are not. Prefer the scratch slot unless the user asked to change a particular preset.";
+          "Every stored-preset, IR and global-setting change is kept in the undo log (list_undo, undo). Prefer the scratch slot unless the user asked to change a particular preset.";
     });
   }
   if (method == "ping") return rpcResult(id, [](JsonObject) {});

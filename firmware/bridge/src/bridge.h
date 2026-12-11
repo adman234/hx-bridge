@@ -24,6 +24,7 @@ enum CmdKind : uint8_t {
   C_UNDO,     // v = undo entry (0 = the newest one not undone)
   C_GSET,     // a = global setting id (must be in store's table), v = value
   C_GREAD,    // a = global setting id: result msg "id vtype value"
+  C_GALL,     // read every global setting at once (op 85) into globalCache()
   // IRs. A slot that holds an IR is only replaced or deleted when expect = its name, and not
   // while a stored preset uses it unless b = 1 (that scan reads every preset: about 20 s).
   C_IRLIST,   // refresh the IR list (irCache())
@@ -62,6 +63,8 @@ extern size_t xferLen;
 bool cleanName(const char *in, char *out, size_t cap, size_t maxLen = 16);
 // The IR list as last read from the Stomp (-1 = not read yet). Copies under the lock.
 int irCache(store::IrInfo *out, int max);
+// The global settings as the last C_GALL read them (count; 0 before the first read).
+int globalCache(store::GlobalVal *out, int max);
 uint16_t bridgeNextId();
 // Waits for the result of the command with this id: false on timeout. status < 0 = failed.
 bool bridgeWait(uint16_t id, uint32_t timeoutMs, int &status, String &msg);

@@ -1,0 +1,10 @@
+# Cable session 2: HX Edit's full backup (.hxb). Its strings show it reads IRs and global settings
+# back from the device, which would make IR deletes undoable. HX Edit has no Device Settings
+# window (Global EQ only), so global ids get named from the bridge instead (notification 22 while
+# settings change on the Stomp itself).
+# Format: label | what to do
+cable | Move the Stomp's USB cable from the bridge to this PC (skip if it is already on the PC)
+open | Open HX Edit and wait until it shows the presets (it is connected)
+backup | File menu > Create Backup. Tick everything it offers, save the .hxb into the capture folder printed above, and wait for "Backup complete"
+idle | Wait 10 seconds without touching anything
+quit | Close HX Edit completely (so it lets go of the Stomp cleanly)

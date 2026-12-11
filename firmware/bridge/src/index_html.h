@@ -76,6 +76,7 @@ h2{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)
 .list button .n{color:var(--dim);font-variant-numeric:tabular-nums;width:30px;text-align:right;font-size:13px}
 .list button.cur{background:#173149}
 .hint{margin:0 14px 10px;padding:9px 12px;border-radius:10px;background:#3a2f12;color:#f5d27a;font-size:13px}
+summary{cursor:pointer;padding:10px 0;font-size:13px;color:var(--dim)}
 .urow{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}.urow span{flex:1}.urow.done span{color:var(--dim);text-decoration:line-through}
 .grow{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}.grow span{flex:1}.grow b{font-variant-numeric:tabular-nums}
 .list button:active{background:var(--panel2)}
@@ -125,9 +126,9 @@ a{color:var(--acc)}
 <section><h3>Connection</h3><p id="connInfo"></p><button class="btn sec" id="refresh">Re-read presets</button></section>
 <section><h3>Home Wi-Fi</h3><p id="wifiInfo"></p>
 <form method="post" action="/wifi" style="display:flex;flex-direction:column;gap:8px"><input type="text" name="ssid" placeholder="Wi-Fi name" autocomplete="off"><input type="password" name="pass" placeholder="Password"><button class="btn">Save and restart</button></form></section>
-<section><h3>Undo history</h3><p>Every preset and global change made from here or by Claude. Undo puts back what it replaced.</p><button class="btn sec" id="undoBtn">Undo the last change</button><div id="undoList"></div></section>
-<section><h3>Global EQ and tempo</h3><p>These affect every preset. Changes go in the undo history.</p><div id="globList"></div></section>
-<section><h3>Impulse responses</h3><p>The IRs stored on the Stomp. An IR block picks one with IR Select. Importing a .wav resamples it to 48 kHz and keeps the first 2048 samples of its first channel. A delete can't be undone, and the bridge checks the presets first (about 10 s).</p><div id="irList"></div>
+<section><h3>Undo history</h3><p>Every preset, IR and global change made from here or by Claude. Undo puts back what it replaced.</p><button class="btn sec" id="undoBtn">Undo the last change</button><div id="undoList"></div></section>
+<section><h3>Global settings</h3><p>Global EQ and tempo can be changed here; they affect every preset. Changes go in the undo history.</p><div id="globList"></div></section>
+<section><h3>Impulse responses</h3><p>The IRs stored on the Stomp. An IR block picks one with IR Select. Importing a .wav resamples it to 48 kHz and keeps the first 2048 samples of its first channel. Imports and deletes go in the undo history, and the bridge checks the presets first (about 10 s).</p><div id="irList"></div>
 <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px"><input type="file" id="irFile" accept=".wav,audio/*"><select id="irSlot"></select><button class="btn sec" id="irBtn">Import IR</button></div></section>
 <section><h3>Model names</h3><p id="catInfo"></p></section>
 <section><h3>Firmware</h3><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
@@ -312,7 +313,7 @@ $('sGo').onclick=()=>{const i=+$('sTo').value,n=$('sName').value.trim().slice(0,
 function loadUndo(){fetch('/api/undo').then(r=>r.json()).then(j=>{const e=$('undoList');e.innerHTML='';const l=j.list||[];
  if(!l.length){e.innerHTML='<p>Nothing yet.</p>';return}
  l.slice(0,15).forEach(u=>{const r=document.createElement('div');r.className='urow'+(u.undone?' done':'');const t=document.createElement('span');
-  t.textContent='#'+u.seq+'  '+(u.kind=='preset'?'Preset '+(u.pos+1)+' '+Q(u.name):'Global '+u.id+' was '+u.old)+' — '+u.what;r.appendChild(t);
+  t.textContent='#'+u.seq+'  '+(u.kind=='preset'?'Preset '+(u.pos+1)+' '+Q(u.name):u.kind=='ir'?'IR '+u.slot+' '+(u.name?Q(u.name):'(empty)'):'Global '+(gname(u.id)||u.id)+' was '+u.old)+' — '+u.what;r.appendChild(t);
   if(!u.undone){const b=document.createElement('button');b.className='mini';b.textContent='Put back';b.onclick=()=>{if(confirm('Put back what #'+u.seq+' replaced?'))send({t:'undo',seq:u.seq})};r.appendChild(b)}
   e.appendChild(r)})}).catch(()=>{})}
 $('undoBtn').onclick=()=>{if(confirm('Undo the last change?'))send({t:'undo',seq:0})};
@@ -322,7 +323,14 @@ function loadGlobals(){const e=$('globList');e.innerHTML='<p>Reading…</p>';fet
   const b=document.createElement('button');b.className='mini';b.textContent=bool?(g.value?'Turn off':'Turn on'):'Change';
   b.onclick=()=>{if(bool)return send({t:'gset',id:g.id,v:!g.value});const n=prompt(g.name+' ('+g.min+' to '+g.max+(g.unit?' '+g.unit:'')+')',g.value);if(n==null||n.trim()=='')return;const x=parseFloat(n);
    if(isNaN(x)||x<g.min||x>g.max)return toast('Use a number from '+g.min+' to '+g.max);send({t:'gset',id:g.id,v:x})};
-  r.append(t,v,b);e.appendChild(r)})}).catch(()=>{e.innerHTML='<p>Could not read them.</p>'})}
+  r.append(t,v,b);e.appendChild(r)});
+ GN={};(j.globals||[]).concat(j.settings||[]).forEach(g=>GN[g.id]=g.name);
+ if(j.settings&&j.settings.length){const d=document.createElement('details');const sm=document.createElement('summary');sm.textContent='All device settings ('+j.settings.length+', read-only)';d.appendChild(sm);
+  j.settings.forEach(g=>{const r=document.createElement('div');r.className='urow';const t=document.createElement('span');t.textContent=g.name.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g,'$1 $2');const v=document.createElement('b');
+   v.textContent=typeof g.value=='boolean'?(g.value?'On':'Off'):typeof g.value=='number'&&!Number.isInteger(g.value)?+g.value.toFixed(3):g.value;r.title='id '+g.id;r.append(t,v);d.appendChild(r)});e.appendChild(d)}
+ else if(j.note){const p=document.createElement('p');p.textContent=j.note;e.appendChild(p)}
+ loadUndo()}).catch(()=>{e.innerHTML='<p>Could not read them.</p>'})}
+let GN={};function gname(id){return GN[id]}
 function renderIrs(){const e=$('irList'),s=$('irSlot');if(!e)return;e.innerHTML='';
  if(!IRS.loaded){e.innerHTML='<p>Reading…</p>';return}if(!IRS.length)e.innerHTML='<p>No IRs stored.</p>';
  IRS.forEach(x=>{const r=document.createElement('div');r.className='urow';const t=document.createElement('span');t.style.flex='1';t.textContent=x.slot+'  '+x.name;
@@ -332,10 +340,10 @@ function renderIrs(){const e=$('irList'),s=$('irSlot');if(!e)return;e.innerHTML=
 // POST to the bridge; offers to go ahead anyway when presets use the IR (force=1).
 async function irPost(url,body,what){toast(what+'…');for(const force of[0,1]){const r=await fetch(url+(force?'&force=1':''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});const t=(await r.text()).trim();
   if(r.ok){toast(t);loadIrs();return true}if(!force&&/use IR/.test(t)&&confirm(t.replace(/ \(force to go ahead\)/,'')+'. Those presets would lose this IR. Go ahead anyway?'))continue;toast(t);return false}}
-function irDelete(x){if(confirm('Delete IR '+x.slot+' '+Q(x.name)+'? This can\'t be undone.'))irPost('/api/irs/delete?slot='+x.slot+'&expect='+encodeURIComponent(x.name),'','Checking the presets')}
+function irDelete(x){if(confirm('Delete IR '+x.slot+' '+Q(x.name)+'? You can undo this in Settings.'))irPost('/api/irs/delete?slot='+x.slot+'&expect='+encodeURIComponent(x.name),'','Checking the presets')}
 $('irBtn').onclick=async()=>{const f=$('irFile').files[0];if(!f)return toast('Pick a .wav file first');const slot=+$('irSlot').value,cur=IRS.find(x=>x.slot==slot);
  let name=prompt('Name for the IR',f.name.replace(/\.[^.]+$/,'').replace(/[^\x20-\x7e]/g,'').slice(0,63));if(name==null)return;name=name.replace(/[^\x20-\x7e]/g,'').trim().slice(0,63);if(!name)return toast('The IR needs a name');
- if(cur&&!confirm('Replace IR '+slot+' '+Q(cur.name)+'? This can\'t be undone.'))return;
+ if(cur&&!confirm('Replace IR '+slot+' '+Q(cur.name)+'? You can undo this in Settings.'))return;
  let smp;try{const ctx=new OfflineAudioContext(1,2048,48000);const buf=await ctx.decodeAudioData(await f.arrayBuffer());smp=new Float32Array(2048);smp.set(buf.getChannelData(0).subarray(0,2048))}catch(_){return toast('Could not read that file as audio')}
  irPost('/api/irs?slot='+slot+'&name='+encodeURIComponent(name)+'&expect='+encodeURIComponent(cur?cur.name:''),smp.buffer,cur?'Checking the presets':'Importing')};
 function select(i){if(!presets.length&&!P)return;const n=presets.length||128;i=(i+n)%n;send({t:'select',pos:i});if(P){P.loading=true;P.pos=i;renderPreset()}}

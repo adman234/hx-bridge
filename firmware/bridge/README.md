@@ -8,16 +8,16 @@ The XIAO ESP32-S3 is the USB host for the HX Stomp XL and serves a phone page th
 - parameter knobs for the selected block: drag up or down, tap the value to type a number, steppers for small integer params, switches for on/off params. Dual blocks (amp + cab, cab + cab) get a second set of knobs for the second model; loopers and the input, output, split and merge get their own panels.
 - edit mode: add, replace, delete and move blocks
 - **Save** the edit buffer into any preset slot; **Manage** in the preset list renames, copies or swaps stored presets
-- Settings: the **undo history**, **Global EQ and tempo**, and the **IRs** (list, import a .wav, delete)
+- Settings: the **undo history**, **Global EQ and tempo** (plus every other device setting, read-only), and the **IRs** (list, import a .wav, delete)
 
 Changes made on the Stomp itself (preset, snapshot, footswitches, knobs) and in HX Edit show up on the page right away. Block edits go to the Stomp's **edit buffer** until saved.
 
 ### Safety rules for stored data
 
 - Every write to a stored preset names the preset the caller expects in that slot (the page and MCP send the name they show); if the slot holds something else, the bridge refuses and changes nothing.
-- Before it writes, the bridge keeps what it replaces in an **undo log** in its flash (`/undo`, the newest 40 entries): presets (the whole blob) and global settings (the old value). Undo puts an entry back, and is itself undoable. A swap is one entry group, undone together.
+- Before it writes, the bridge keeps what it replaces in an **undo log** in its flash (`/undo`, the newest 40 entries): presets (the whole blob), global settings (the old value) and IRs (read back from the Stomp with op 11, name and samples; or that the slot was empty). Undo puts an entry back, and is itself undoable. A swap is one entry group, undone together.
 - Global settings: only Tempo (16), the 11 Global EQ values (190–200) and Global EQ on/off (203) can be written, each within its range. Any id can be read.
-- IRs: replacing or deleting needs the IR's current name and is refused while a stored preset uses it (the bridge reads every preset to check, about 10 s) unless forced. **IR deletes can't be undone**: the Stomp has no way to read an IR back, so keep the .wav files.
+- IRs: replacing or deleting needs the IR's current name and is refused while a stored preset uses it (the bridge reads every preset to check, about 10 s) unless forced. Imports and deletes go in the undo log like everything else.
 - PC backups: `tools/backup_presets.py` saves every preset to `backups/<time>/` (`--restore DIR --pos N` or `--all` puts them back through the same checks).
 
 ## Reaching it
@@ -58,7 +58,7 @@ Names, ranges, units and choice names come from HX Edit's res folder, which belo
 | `src/hxproto.*` | Channels 1001/1080/1002: handshake and open, seq and byte-counter arg, ack per data packet, reassembly, keepalives, request/reply by tx id, notification callback |
 | `src/mp.h` | Type-tolerant helpers over mpack's node API (integer keys, any int width) |
 | `src/bridge.*` | Protocol task: connect and reconnect, preset list (op 1), current preset (op 23) and blob (op 22), notifications into state, commands from the page and MCP |
-| `src/store.*` | Stored presets (op 4 read, op 8 write, op 6 rename, op 71 save), global settings (op 24/25), IRs (op 13/9/15) and the undo log |
+| `src/store.*` | Stored presets (op 4 read, op 8 write, op 6 rename, op 71 save), global settings (op 24/25, op 85 for all at once), IRs (op 13/12/11/9/15) and the undo log |
 | `src/mcp.*` | The MCP endpoint and its tools |
 | `src/state.h` | The mirrored device state, guarded by a mutex |
 | `src/web.*`, `src/index_html.h` | Async web server, WebSocket `/ws`, OTA, Wi-Fi settings, catalog upload, the page |
@@ -79,7 +79,7 @@ Page → device: `select {pos}`, `snap {n}`, `toggle {s, on}`, `param {s, k, v}`
 ### HTTP endpoints
 
 - `GET /api/stored?pos=N` returns a stored preset's raw blob (header `X-Preset-Name`); `POST /api/stored?pos=N&expect=<name now>&name=<new name>` with a blob body (`Content-Type: application/octet-stream`) writes one.
-- `GET /api/undo`, `GET /api/globals`.
+- `GET /api/undo`, `GET /api/globals` (`globals`: the writable ones with ranges; `settings`: every other named setting, read-only, names from the G lines in `models.tsv`).
 - `GET /api/irs[?refresh=1]`; `POST /api/irs?slot=N&name=X&expect=<name now or empty>[&force=1]` with 8192 bytes of float32 samples (48 kHz, little-endian, `application/octet-stream`); `POST /api/irs/delete?slot=N&expect=X[&force=1]`. IR slots count from 1. `tools/irs.py` wraps these and converts .wav files.
 
 ## MCP endpoint
