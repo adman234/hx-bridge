@@ -265,6 +265,10 @@ def unit_of(spec):
     return re.sub(r"%[-+ #0]*\d*(\.\d+)?[a-zA-Z]", "", f).replace("%%", "%").strip(), []
 
 
+SPEC_KEYS = ("format", "formatUnits", "minimumValue", "maximumValue", "dspToDisplayScale",
+             "dspToDisplayIntegerOffset", "isDiscrete")
+
+
 def build_tsv(cat):
     """A flat text table for the bridge itself (block adding, MCP lookups by name)."""
     clean = lambda t: str(t).replace("\t", " ").replace("\n", " ").replace("|", "/").replace("~", "-")
@@ -281,6 +285,10 @@ def build_tsv(cat):
         unit, choices = unit_of(spec)
         lines.append("\t".join(["D", dt, str(spec.get("dspToDisplayScale", 1)), str(spec.get("dspToDisplayIntegerOffset", 0)),
                                 clean(unit), "|".join(clean(c) for c in choices)]))
+        # The full spec, for the bridge's MCP display (same rules as the page's fmtSpec).
+        keep = {k: spec[k] for k in SPEC_KEYS if k in spec}
+        if keep:
+            lines.append("\t".join(["J", dt, json.dumps(keep, separators=(",", ":"), ensure_ascii=True)]))
     return ("\n".join(lines) + "\n").encode()
 
 

@@ -20,6 +20,8 @@ void unlock() { xSemaphoreGive(mux); }
 Block *findBlock(int slot) {
   for (int i = 0; i < S.nblocks; i++)
     if (S.blocks[i].slot == slot) return &S.blocks[i];
+  for (int i = 0; i < S.nio; i++)
+    if (S.io[i].slot == slot) return &S.io[i];
   return nullptr;
 }
 }  // namespace st
@@ -217,6 +219,20 @@ static bool readPresetList() {
 
 // Parses the op 22 blob ("l6-helix" str, offset table str, then one map) into the block list.
 static Block tmpBlocks[MAX_BLOCKS];
+static Block tmpIo[NIO];
+// A value list {2: count, 3: plain count, 4: [values]} into params.
+static void readValues(mpack_node_t vals, Param *p, uint8_t &n, uint8_t &np) {
+  mpack_node_t v = mpGet(vals, 4);
+  int cnt = mpIsArray(v) ? min<int>(mpack_node_array_length(v), MAX_PARAMS) : 0;
+  n = cnt;
+  np = min<int>(mpInt(mpGet(vals, 3), cnt), cnt);
+  for (int k = 0; k < cnt; k++) {
+    mpack_node_t x = mpack_node_array_at(v, k);
+    mpack_type_t ty = mpType(x);
+    p[k].t = ty == mpack_type_bool ? V_BOOL : (ty == mpack_type_float || ty == mpack_type_double) ? V_FLOAT : V_INT;
+    p[k].v = mpFloat(x);
+  }
+}
 static bool parseBlob(const uint8_t *data, size_t len) {
   mpack_reader_t r;
   mpack_reader_init_data(&r, (const char *)data, len);
@@ -244,30 +260,46 @@ static bool parseBlob(const uint8_t *data, size_t len) {
     mpack_node_t slot = mpack_node_array_at(chain, i);
     int type = mpInt(mpGet(slot, 19), -1);
     if (type == 2 && split < 0) split = i;
-    if (type != 6) continue;
+    if (type != 6 && type != 7) continue;
     mpack_node_t d = mpGet(slot, 20);
     Block &b = tmpBlocks[nb++];
     b.slot = i;
-    b.model = mpInt(mpGet(mpGet(d, 24), 25), 0);
+    b.special = type == 7;
+    mpack_node_t m = mpGet(d, 24);
+    b.model = b.special ? mpInt(mpGet(d, 8), 0) : mpInt(mpGet(m, 25), 0);
+    b.model2 = !b.special && mpBool(mpGet(m, 23)) ? mpInt(mpGet(m, 26), 0) : 0;
     b.on = mpBool(mpGet(d, 10));
     b.pathB = split >= 0 && (int)i > split;
-    mpack_node_t vals = mpGet(d, 11);
-    mpack_node_t v = mpGet(vals, 4);
-    int n = mpIsArray(v) ? min<int>(mpack_node_array_length(v), MAX_PARAMS) : 0;
-    b.n = n;
-    b.np = min<int>(mpInt(mpGet(vals, 3), n), n);
-    for (int k = 0; k < n; k++) {
-      mpack_node_t x = mpack_node_array_at(v, k);
-      mpack_type_t ty = mpType(x);
-      b.p[k].t = ty == mpack_type_bool ? V_BOOL : (ty == mpack_type_float || ty == mpack_type_double) ? V_FLOAT : V_INT;
-      b.p[k].v = mpFloat(x);
-    }
+    readValues(mpGet(d, b.special ? 7 : 11), b.p, b.n, b.np);
+    b.n2 = b.np2 = 0;
+    b.io = IO_NONE;
+    if (b.model2) readValues(mpGet(d, 12), b.p2, b.n2, b.np2);
+  }
+  // The fixed slots: input/output values in 20.7; split/merge nest the model in 20.15 / 20.17.
+  int nio = 0;
+  for (size_t i = 0; i < cnt && nio < NIO; i++) {
+    mpack_node_t slot = mpack_node_array_at(chain, i);
+    int type = mpInt(mpGet(slot, 19), -1);
+    if (type < 0 || type > 3) continue;
+    mpack_node_t d = mpGet(slot, 20);
+    if (type == 2) d = mpGet(d, 15);
+    if (type == 3) d = mpGet(d, 17);
+    Block &b = tmpIo[nio++];
+    b = Block{};
+    b.slot = i;
+    b.io = type == 0 ? IO_INPUT : type == 1 ? IO_OUTPUT : type == 2 ? IO_SPLIT : IO_JOIN;
+    b.model = type == 0 ? 147 : type == 1 ? 181 : mpInt(mpGet(d, 8), 0);  // 147 Input, 181 Output
+    b.on = true;
+    b.pathB = type >= 2;
+    readValues(mpGet(d, 7), b.p, b.n, b.np);
   }
   mpack_node_t snaps = mpGet(mpGet(t.root, 10), 10);
   float tempo = mpFloat(mpGet(mpGet(t.root, 5), 16), 0);
   lock();
   memcpy(S.blocks, tmpBlocks, sizeof(Block) * nb);
   S.nblocks = nb;
+  memcpy(S.io, tmpIo, sizeof(Block) * nio);
+  S.nio = nio;
   for (int i = 0; i < NSNAP; i++) {
     S.snaps[i][0] = 0;
     if (mpIsArray(snaps) && i < (int)mpack_node_array_length(snaps))
@@ -380,12 +412,14 @@ static void onNotify(int ev, mpack_node_t p, mpack_node_t whole) {
       mpack_node_t val = mpGet(p, 119);
       int k = -1;
       float v = 0;
+      bool half2 = mpInt(mpGet(p, 26), 0) == 1;
       lock();
       if (Block *b = findBlock(slot)) {
-        k = plain ? idx : b->np + idx;
-        if (k >= 0 && k < b->n) {
-          b->p[k].v = b->p[k].t == V_BOOL ? (mpBool(val) ? 1 : 0) : mpFloat(val);
-          v = b->p[k].v;
+        k = plain ? idx : (half2 ? b->np2 : b->np) + idx;
+        if (half2) k += HALF2;
+        if (Param *pr = param(*b, k)) {
+          pr->v = pr->t == V_BOOL ? (mpBool(val) ? 1 : 0) : mpFloat(val);
+          v = pr->v;
         } else {
           k = -1;
         }
@@ -444,15 +478,18 @@ static void flushParams(bool force) {
     pp.used = false;
     lock();
     Block *b = findBlock(pp.slot);
-    bool ok = b && pp.k >= 0 && pp.k < b->n;
-    Param prm = ok ? b->p[pp.k] : Param{};
-    int np = ok ? b->np : 0;
-    if (ok) b->p[pp.k].v = prm.t == V_BOOL ? (pp.v != 0) : prm.t == V_INT ? roundf(pp.v) : pp.v;
-    float v = ok ? b->p[pp.k].v : 0;
+    Param *pr = b ? param(*b, pp.k) : nullptr;
+    bool ok = pr != nullptr;
+    bool half2 = pp.k >= HALF2;
+    int k0 = half2 ? pp.k - HALF2 : pp.k;
+    Param prm = ok ? *pr : Param{};
+    int np = ok ? (half2 ? b->np2 : b->np) : 0;
+    if (ok) pr->v = prm.t == V_BOOL ? (pp.v != 0) : prm.t == V_INT ? roundf(pp.v) : pp.v;
+    float v = ok ? pr->v : 0;
     unlock();
     if (!ok) continue;
-    bool plain = pp.k < np;
-    int idx = plain ? pp.k : pp.k - np;
+    bool plain = k0 < np;
+    int idx = plain ? k0 : k0 - np;
     int16_t slot = pp.slot;
     uint8_t ty = prm.t;
     int st = hx::request(hx::editor, 30, [&](mpack_writer_t *w) {
@@ -462,7 +499,7 @@ static void flushParams(bool force) {
       mpack_write_uint(w, 29);
       mpack_write_bool(w, plain);
       mpack_write_uint(w, 26);
-      mpack_write_uint(w, 0);
+      mpack_write_uint(w, half2 ? 1 : 0);  // which model of a dual block
       mpack_write_uint(w, 28);
       mpack_write_uint(w, idx);
       mpack_write_uint(w, 119);

@@ -40,6 +40,7 @@ h2{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)
 .blk.on:before{opacity:1}
 .blk .bn{font-size:12px;font-weight:600;line-height:1.2;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .blk.off .bn{color:var(--dim)}
+.blk.io{height:58px;padding-top:10px}.blk.io .pw{display:none}
 .blk .pw{position:absolute;right:6px;top:9px;width:9px;height:9px;border-radius:50%;background:#444}
 .blk.on .pw{background:var(--c,#6c6);box-shadow:0 0 8px var(--c,#6c6)}
 .blk.sel{border-color:var(--c,#fff)}
@@ -50,6 +51,7 @@ h2{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)
 .ed-head .tt b{display:block;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ed-head .tt span{color:var(--dim);font-size:12px;text-transform:capitalize}
 .knobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:14px 8px}
+.khead{grid-column:1/-1;font-size:12px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;margin-top:6px}
 .knob{display:flex;flex-direction:column;align-items:center;gap:2px;touch-action:none;user-select:none;-webkit-user-select:none}
 .knob svg{width:72px;height:72px;display:block}
 .knob .kl{font-size:12px;color:var(--dim);text-align:center;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -137,12 +139,15 @@ const COL={amp:'#e5484d',preamp:'#e5484d',cab:'#b5651d',cabmicirs:'#b5651d',cabm
 const CATN={cabmicirs:'cab + IR',cabmicirswithpan:'dual cab','pitch-synth':'pitch / synth',volumepan:'volume / pan',sendreturn:'send / return',compressor:'dynamics'};
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),t.length>40?4000:1800)}
 function send(o){if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
+function bname(b){return model(b.m).n+(b.m2?' + '+model(b.m2).n:'')}
 function model(m){const c=cat&&cat[m];return c?{n:c.n,c:c.c,np:c.np,p:c.p}:{n:'Model '+m,c:'',p:null}}
 // A block saved by older firmware can have fewer plain params than the catalog (new params
 // are added at the end of the plain list), so the "@" params line up by the block's own np.
 function crow(b,mi,k){if(!mi.p)return null;if(b.np==null||mi.np==null)return mi.p[k]||null;
  return k<b.np?(k<mi.np?mi.p[k]:null):(mi.p[mi.np+k-b.np]||null)}
-function meta(b,k){const mi=model(b.m);const v=b.v[k];const r=crow(b,mi,k);const nm=r?r[0]:'#'+(k+1);if(r&&r[1]!=null){const p=r;return{n:p[0],vt:p[1],min:+p[2],max:+p[3],d:p[4]}}
+// A dual block's second model (amp+cab, cab+cab) has its values at k = 64 + i (as the bridge
+// addresses them); b.v gets them merged in when the preset arrives.
+function meta(b,k){const h2=k>=64,mi=model(h2?b.m2:b.m);const v=b.v[k];const r=h2?crow({np:b.np2},mi,k-64):crow(b,mi,k);const nm=r?r[0]:'#'+((h2?k-64:k)+1);if(r&&r[1]!=null){const p=r;return{n:p[0],vt:p[1],min:+p[2],max:+p[3],d:p[4]}}
  if(typeof v=='boolean')return{n:nm,vt:2,min:0,max:1,d:''};
  if(Number.isInteger(v)&&Math.abs(v)<64)return{n:nm,vt:0,min:Math.min(0,v),max:Math.max(10,v),d:''};
  const lo=v<0?Math.floor(v*2):0,hi=v>1?Math.ceil(v*2):1;return{n:nm,vt:1,min:lo,max:hi,d:''}}
@@ -180,14 +185,15 @@ function on(m){switch(m.t){
  case'result':if(!m.ok||/^(saved|renamed|copied|swapped|put back|wrote)|->/.test(m.msg))toast(m.msg);if($('setSheet').classList.contains('open')){loadUndo();if(/->|global/.test(m.msg))loadGlobals()}break;
  case'status':status=m;renderStatus();break;
  case'presets':presets=m.names||[];renderList();renderPreset();break;
- case'preset':{const same=P&&P.pos==m.pos&&P.name==m.name;P=m;if(!same||!P.blocks.some(b=>b.s==sel))sel=P.blocks.length?(blk(focus)||P.blocks.find(b=>b.on)||P.blocks[0]).s:null;renderAll();break}
+ case'preset':{const same=P&&P.pos==m.pos&&P.name==m.name;P=m;(m.blocks||[]).concat(m.io||[]).forEach(b=>{if(b.v2)b.v2.forEach((x,i)=>b.v[64+i]=x)});if(!same||!blk(sel))sel=P.blocks.length?(blk(focus)||P.blocks.find(b=>b.on)||P.blocks[0]).s:null;renderAll();break}
  case'loading':if(P){P.loading=true;P.pos=m.pos;renderPreset()}break;
  case'focus':focus=m.s;if(blk(m.s)&&sel!=m.s&&!(drag&&Date.now()-drag.t<1500)){sel=m.s;renderChain();renderEditor()}break;
  case'snap':if(P){P.snap=m.n;renderSnaps()}break;
  case'tempo':if(P){P.tempo=m.v;renderPreset()}break;
  case'block':{const b=blk(m.s);if(b){b.on=m.on;renderChain();if(b.s==sel)renderEditorHead()}break}
  case'param':{const b=blk(m.s);if(!b)break;if(drag&&drag.s==m.s&&drag.k==m.k&&Date.now()-drag.t<800)break;b.v[m.k]=typeof b.v[m.k]=='boolean'?!!m.v:m.v;if(b.s==sel)updateParam(b,m.k);break}}}
-function blk(s){return P&&P.blocks.find(b=>b.s==s)}
+function blk(s){return P&&(P.blocks.find(b=>b.s==s)||(P.io||[]).find(b=>b.s==s))}
+const ION={in:'Input',out:'Output',split:'Split',join:'Merge'};
 function renderAll(){renderPreset();renderSnaps();renderChain();renderEditor()}
 function renderStatus(){const open=ws&&ws.readyState==1,live=status.usb&&status.editor&&status.notify;
  $('dot').className='dot'+(open&&live?' ok':open?' warn':'');
@@ -207,8 +213,8 @@ function renderSnaps(){const e=$('snaps');e.innerHTML='';if(!P||!P.have)return;
  P.snaps.forEach((n,i)=>{const b=document.createElement('button');b.textContent=!n||/^snapshot ?\d+$/i.test(n)?'Snap '+(i+1):n;b.className=i==P.snap?'on':'';
   b.onclick=()=>{send({t:'snap',n:i});P.snap=i;renderSnaps()};e.appendChild(b)})}
 function tile(b){const mi=model(b.m),t=document.createElement('button');t.className='blk '+(b.on?'on':'off')+(b.s==sel?' sel':'');t.style.setProperty('--c',COL[mi.c]||'#888');
- t.innerHTML='<span class="pw"></span><div class="bn"></div>';t.querySelector('.bn').textContent=mi.n;
- let lp;t.onpointerdown=()=>{lp=setTimeout(()=>{lp=null;toggle(b)},550)};t.onpointerup=t.onpointerleave=()=>{if(lp){clearTimeout(lp);lp=0}};
+ t.innerHTML='<span class="pw"></span><div class="bn"></div>';t.querySelector('.bn').textContent=b.x?ION[b.x]+(b.x=='split'||b.x=='join'?' · '+model(b.m).n.replace(/^(Split|Mixer) ?/,''):''):bname(b);if(b.x)t.classList.add('io');
+ let lp;t.onpointerdown=()=>{if(!b.x)lp=setTimeout(()=>{lp=null;toggle(b)},550)};t.onpointerup=t.onpointerleave=()=>{if(lp){clearTimeout(lp);lp=0}};
  t.onclick=()=>{if(lp===null)return;sel=b.s;renderChain();renderEditor()};return t}
 function renderEditChain(e){for(const[lbl,a]of[['Path A',1],['Path B',11]]){const l=document.createElement('div');l.className='lbl';l.textContent=lbl;e.appendChild(l);
   const row=document.createElement('div');row.className='path';
@@ -227,20 +233,22 @@ function renderChain(){const e=$('chain');e.innerHTML='';$('editBtn').classList.
   list.forEach((b,i)=>{if(i){const a=document.createElement('span');a.className='arrow';a.textContent='›';row.appendChild(a)}
    row.appendChild(tile(b))});
   e.appendChild(row)}
+ if(P.io&&P.io.length){const l=document.createElement('div');l.className='lbl';l.textContent='Input, output'+(hasB?', split and merge':'');e.appendChild(l);
+  const row=document.createElement('div');row.className='path';P.io.filter(b=>hasB||!/split|join/.test(b.x)).forEach(b=>row.appendChild(tile(b)));e.appendChild(row)}
  const s=e.querySelector('.blk.sel');if(s)s.scrollIntoView({block:'nearest',inline:'nearest'})}
 function toggle(b){b.on=!b.on;send({t:'toggle',s:b.s,on:b.on});renderChain();if(b.s==sel)renderEditorHead();if(navigator.vibrate)navigator.vibrate(15)}
 function renderEditorHead(){const b=blk(sel),h=$('edHead');if(!b||!h)return;const s=h.querySelector('.sw');s.classList.toggle('on',b.on)}
 function renderEditor(){const e=$('editor');const b=blk(sel);
  if(!b){e.innerHTML='<div class="empty">'+(P&&P.have?'Tap a block to edit it.':'Parameters appear here.')+'</div>';return}
  const mi=model(b.m),col=COL[mi.c]||'#888';e.style.setProperty('--c',col);
- e.innerHTML='<div class="ed-head" id="edHead"><div class="tt"><b></b><span></span></div><button class="sw" aria-label="Block on/off"></button></div>'+(edit?'<div class="acts"><button data-a="l">‹ Move</button><button data-a="r">Move ›</button><button data-a="m">Replace</button><button data-a="d">Delete</button></div>':'')+'<div class="knobs" id="knobs"></div>';
+ e.innerHTML='<div class="ed-head" id="edHead"><div class="tt"><b></b><span></span></div><button class="sw" aria-label="Block on/off"></button></div>'+(edit&&!b.x?'<div class="acts"><button data-a="l">‹ Move</button><button data-a="r">Move ›</button><button data-a="m">Replace</button><button data-a="d">Delete</button></div>':'')+'<div class="knobs" id="knobs"></div>';
  if(edit){const lo=b.s>10?11:1,hi=lo+7;e.querySelectorAll('.acts button').forEach(x=>{const a=x.dataset.a;
   if(a=='l')x.disabled=b.s<=lo;if(a=='r')x.disabled=b.s>=hi;
   x.onclick=()=>{if(a=='l'||a=='r'){const to=b.s+(a=='l'?-1:1);send({t:'move',s:b.s,to});sel=to;drag={s:-1,k:-1,t:Date.now()}}
    else if(a=='m')pickModel(b.s,true);else if(confirm('Delete '+mi.n+'?'))send({t:'del',s:b.s})}})}
- e.querySelector('.tt b').textContent=mi.n;e.querySelector('.tt span').textContent=(CATN[mi.c]||mi.c||'block')+' · slot '+b.s+(cat?'':' · model '+b.m);
- const sw=e.querySelector('.sw');sw.classList.toggle('on',b.on);sw.onclick=()=>toggle(b);
- const ks=$('knobs');b.v.forEach((v,k)=>ks.appendChild(control(b,k)))}
+ e.querySelector('.tt b').textContent=b.x?ION[b.x]:bname(b);e.querySelector('.tt span').textContent=b.x?(b.x=='split'||b.x=='join'?mi.n:'fixed'):(CATN[mi.c]||mi.c||'block')+' · slot '+b.s+(cat?'':' · model '+b.m);
+ const sw=e.querySelector('.sw');sw.hidden=!!b.x;sw.classList.toggle('on',b.on);sw.onclick=()=>toggle(b);
+ const ks=$('knobs');let h2=false;b.v.forEach((v,k)=>{if(k>=64&&!h2){h2=true;const h=document.createElement('div');h.className='khead';h.textContent=model(b.m2).n;ks.appendChild(h)}ks.appendChild(control(b,k))})}
 const A0=135,A1=405;
 function arc(a0,a1,r){const p=a=>[36+r*Math.cos(a*Math.PI/180),36+r*Math.sin(a*Math.PI/180)];const[s,e]=[p(a0),p(a1)];return`M${s[0].toFixed(2)} ${s[1].toFixed(2)}A${r} ${r} 0 ${a1-a0>180?1:0} 1 ${e[0].toFixed(2)} ${e[1].toFixed(2)}`}
 function control(b,k){const m=meta(b,k),w=document.createElement('div');w.className='knob';w.id='k'+k;

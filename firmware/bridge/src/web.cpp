@@ -80,19 +80,29 @@ String presetJson() {
   JsonArray sn = d["snaps"].to<JsonArray>();
   for (int i = 0; i < NSNAP; i++) sn.add(S.snaps[i]);
   JsonArray bl = d["blocks"].to<JsonArray>();
-  for (int i = 0; i < S.nblocks; i++) {
-    const Block &b = S.blocks[i];
-    JsonObject o = bl.add<JsonObject>();
+  JsonArray io = d["io"].to<JsonArray>();
+  for (int i = 0; i < S.nblocks + S.nio; i++) {
+    const Block &b = i < S.nblocks ? S.blocks[i] : S.io[i - S.nblocks];
+    JsonObject o = (i < S.nblocks ? bl : io).add<JsonObject>();
+    if (b.io) o["x"] = b.io == IO_INPUT ? "in" : b.io == IO_OUTPUT ? "out" : b.io == IO_SPLIT ? "split" : "join";
     o["s"] = b.slot;
     o["m"] = b.model;
     o["on"] = b.on;
     o["b"] = b.pathB;
     o["np"] = b.np;
-    JsonArray v = o["v"].to<JsonArray>();
-    for (int k = 0; k < b.n; k++) {
-      if (b.p[k].t == V_BOOL) v.add(b.p[k].v != 0);
-      else if (b.p[k].t == V_INT) v.add((long)b.p[k].v);
-      else v.add(b.p[k].v);
+    auto vals = [](JsonArray v, const Param *p, int n) {
+      for (int k = 0; k < n; k++) {
+        if (p[k].t == V_BOOL) v.add(p[k].v != 0);
+        else if (p[k].t == V_INT) v.add((long)p[k].v);
+        else v.add(p[k].v);
+      }
+    };
+    vals(o["v"].to<JsonArray>(), b.p, b.n);
+    if (b.special) o["sp"] = true;
+    if (b.model2) {  // dual block: second model; its params are k = 64 + i
+      o["m2"] = b.model2;
+      o["np2"] = b.np2;
+      vals(o["v2"].to<JsonArray>(), b.p2, b.n2);
     }
   }
   unlock();

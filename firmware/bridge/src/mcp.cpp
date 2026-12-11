@@ -42,6 +42,7 @@ struct DInfo {
   float scale = 1, offset = 0;
   String unit;
   std::vector<String> choices;
+  String spec;  // HX Edit's full display spec (J line), as JSON
 };
 
 std::vector<String> split(const String &s, char sep) {
@@ -100,6 +101,11 @@ void loadInfo(const std::vector<int> &ids, std::map<int, MInfo> &ms, std::map<St
           if (r.disp.length()) ds[r.disp];
         ms[id] = m;
       }
+    } else if (l[0] == 'J') {
+      int a = l.indexOf('\t', 2);
+      if (a < 0) continue;
+      String dt = l.substring(2, a);
+      if (ds.count(dt)) ds[dt].spec = l.substring(a + 1);
     } else if (l[0] == 'D') {
       auto fd = split(l, '\t');
       if (fd.size() < 6 || !ds.count(fd[1])) continue;
@@ -112,27 +118,162 @@ void loadInfo(const std::vector<int> &ids, std::map<int, MInfo> &ms, std::map<St
   }
 }
 
-// Catalog row for value index k of a block (blocks saved by older firmware have fewer plain
-// params; the "@" params follow the block's own plain count).
-const PRow *rowFor(const Block &b, const MInfo &m, int k) {
-  int idx = k < b.np ? k : m.np + (k - b.np);
+// Catalog row for value index k of one half of a block (blocks saved by older firmware have
+// fewer plain params; the "@" params follow the block's own plain count).
+const PRow *rowFor(int blockNp, const MInfo &m, int k) {
+  int idx = k < blockNp ? k : m.np + (k - blockNp);
   return idx >= 0 && idx < (int)m.p.size() ? &m.p[idx] : nullptr;
 }
 
+// printf for one number, as the page's cf(): %[flags][width][.prec](d|f|s|%).
+String cfmt(const String &f, float x) {
+  String out;
+  for (size_t i = 0; i < f.length(); i++) {
+    char c = f[i];
+    if (c != '%') {
+      out += c;
+      continue;
+    }
+    size_t j = i + 1;
+    String flags;
+    while (j < f.length() && strchr("-+ #0", f[j])) flags += f[j++];
+    int width = 0;
+    while (j < f.length() && isdigit((unsigned char)f[j])) width = width * 10 + (f[j++] - '0');
+    int prec = -1;
+    if (j < f.length() && f[j] == '.') {
+      prec = 0;
+      j++;
+      while (j < f.length() && isdigit((unsigned char)f[j])) prec = prec * 10 + (f[j++] - '0');
+    }
+    if (j >= f.length()) {
+      out += f.substring(i);
+      break;
+    }
+    char conv = f[j];
+    if (!strchr("dfs%", conv)) {
+      out += f.substring(i, j + 1);
+      i = j;
+      continue;
+    }
+    i = j;
+    if (conv == '%') {
+      out += '%';
+      continue;
+    }
+    char b[32];
+    if (conv == 'd') snprintf(b, sizeof b, "%ld", lroundf(x));
+    else if (conv == 'f') snprintf(b, sizeof b, "%.*f", prec < 0 ? 6 : prec, x);
+    else snprintf(b, sizeof b, "%g", x);
+    String v(b);
+    if (v.startsWith("-") && v.toFloat() == 0) v = v.substring(1);  // "-0.0" -> "0.0"
+    if (flags.indexOf('+') >= 0 && !v.startsWith("-")) v = "+" + v;
+    while ((int)v.length() < width) v = (flags.indexOf('0') >= 0 ? "0" : " ") + v;
+    out += v;
+  }
+  return out;
+}
+
+String hz(float v) {
+  char b[24];
+  if (v >= 1000) snprintf(b, sizeof b, "%.*f kHz", v >= 10000 ? 1 : 2, v / 1000);
+  else snprintf(b, sizeof b, "%ld Hz", lroundf(v));
+  return b;
+}
+
+// The value as the Stomp shows it: HX Edit's display spec when there is one (the page's
+// fmtSpec), else the page's fallback rules (fmt).
 String display(const PRow &r, const DInfo *d, float v) {
-  char buf[48];
+  if (d && d->spec.length()) {
+    JsonDocument j;
+    if (!deserializeJson(j, d->spec)) {
+      JsonVariantConst F = j["format"];
+      if (F.is<JsonArrayConst>() && F[0].is<const char *>()) {
+        int n = F.size(), i = (int)lroundf(v);
+        if (n == (int)lroundf(r.hi - r.lo) + 1 && r.lo != 0) i -= (int)lroundf(r.lo);
+        if (i >= 0 && i < n) return F[i].as<const char *>();
+        return String(i);
+      }
+      float x = v;
+      if (!j["minimumValue"].isNull() && !j["maximumValue"].isNull() && r.hi > r.lo)
+        x = j["minimumValue"].as<float>() + (x - r.lo) / (r.hi - r.lo) * (j["maximumValue"].as<float>() - j["minimumValue"].as<float>());
+      else
+        x = x * (j["dspToDisplayScale"] | 1.0f) + (j["dspToDisplayIntegerOffset"] | 0.0f);
+      if (F.is<JsonArrayConst>()) {
+        JsonVariantConst e;
+        for (JsonVariantConst c : F.as<JsonArrayConst>())
+          if (x >= (c["lowerBound"] | -1e30f) && x < (c["upperBound"] | 1e30f)) {
+            e = c;
+            break;
+          }
+        if (e.isNull()) e = F[F.size() - 1];
+        String f = e["formatUnits"] | (e["format"] | "%.1f");
+        return cfmt(f, x * (e["unitsMultiplier"] | 1.0f));
+      }
+      if (F.is<const char *>()) return cfmt(j["formatUnits"] | F.as<const char *>(), x);
+      char b[24];
+      if (j["isDiscrete"] | false) snprintf(b, sizeof b, "%ld", lroundf(x));
+      else snprintf(b, sizeof b, "%g", roundf(x * 10) / 10);
+      return b;
+    }
+  }
   if (d && d->choices.size()) {
     int n = d->choices.size(), i = (int)lroundf(v);
     if (n == (int)lroundf(r.hi - r.lo) + 1 && r.lo != 0) i -= (int)lroundf(r.lo);
     if (i >= 0 && i < n) return d->choices[i];
   }
+  const String &dt = r.disp;
+  char b[40];
   if (r.vt == 2) return v != 0 ? "On" : "Off";
-  float x = v * (d ? d->scale : 1) + (d ? d->offset : 0);
-  if (r.vt == 0) snprintf(buf, sizeof buf, "%d", (int)lroundf(x));
-  else snprintf(buf, sizeof buf, fabsf(x) >= 100 ? "%.0f" : fabsf(x) >= 10 ? "%.1f" : "%.2f", x);
-  String s(buf);
-  if (d && d->unit.length()) s += " " + d->unit;
-  return s;
+  if (r.vt == 0) return String(lroundf(v) + (dt.indexOf("1based") >= 0 ? 1 : 0));
+  if (dt.endsWith("cut")) {
+    if (dt.indexOf("high") >= 0 && v >= r.hi - 1) return "Off";
+    if (dt.indexOf("low") >= 0 && v <= 20) return "Off";
+    return hz(v);
+  }
+  if (dt.indexOf("freq") >= 0) return hz(v);
+  if (dt.startsWith("percent")) return String(lroundf(v * 100)) + "%";
+  String ln = r.name;
+  ln.toLowerCase();
+  if (dt.startsWith("volume") || ((ln.indexOf("level") >= 0 || ln.indexOf("gain") >= 0) && r.lo < 0)) {
+    snprintf(b, sizeof b, "%s%.1f dB", v > 0 ? "+" : "", v);
+    return b;
+  }
+  if (dt.indexOf("time") >= 0 || dt.indexOf("attack") >= 0 || dt.indexOf("release") >= 0 || dt.indexOf("decay") >= 0 ||
+      dt.indexOf("hold") >= 0) {
+    if (v < 1) snprintf(b, sizeof b, "%ld ms", lroundf(v * 1000));
+    else snprintf(b, sizeof b, "%.2f s", v);
+    return b;
+  }
+  if (dt == "pan") {
+    long x = lroundf((v - .5f) * 200);
+    return x == 0 ? String("C") : x < 0 ? "L" + String(-x) : "R" + String(x);
+  }
+  if (dt == "cents") return String(lroundf(v)) + " c";
+  if (dt == "cab_mic_distance") {
+    snprintf(b, sizeof b, "%.1f\"", v);
+    return b;
+  }
+  if (dt.startsWith("generic_knob") || dt == "raw_knob") {
+    snprintf(b, sizeof b, "%.1f", v * 10);
+    return b;
+  }
+  float rg = fabsf(r.hi - r.lo);
+  snprintf(b, sizeof b, "%.*f", rg <= 2 ? 2 : rg <= 20 ? 1 : 0, v);
+  return b;
+}
+
+// Choice names of a display type (for set_param by name).
+std::vector<String> choicesOf(const DInfo *d) {
+  std::vector<String> out;
+  if (!d) return out;
+  if (d->spec.length()) {
+    JsonDocument j;
+    if (!deserializeJson(j, d->spec) && j["format"].is<JsonArrayConst>() && j["format"][0].is<const char *>()) {
+      for (JsonVariantConst c : j["format"].as<JsonArrayConst>()) out.push_back(c.as<const char *>());
+      return out;
+    }
+  }
+  return d->choices;
 }
 
 // ---- tools -----------------------------------------------------------------------------------
@@ -191,9 +332,13 @@ String presetText() {
   memcpy(snaps, S.snaps, sizeof snaps);
   n = S.nblocks;
   for (int i = 0; i < n; i++) bl.push_back(S.blocks[i]);
+  for (int i = 0; i < S.nio; i++) bl.push_back(S.io[i]);
   unlock();
   std::vector<int> ids;
-  for (auto &b : bl) ids.push_back(b.model);
+  for (auto &b : bl) {
+    ids.push_back(b.model);
+    if (b.model2) ids.push_back(b.model2);
+  }
   std::map<int, MInfo> ms;
   std::map<String, DInfo> ds;
   loadInfo(ids, ms, ds);
@@ -207,8 +352,10 @@ String presetText() {
   for (int i = 0; i < NSNAP; i++) sn.add(snaps[i]);
   if (tempo > 0) d["tempo_bpm"] = tempo;
   JsonArray arr = d["blocks"].to<JsonArray>();
+  JsonArray ioa = d["io"].to<JsonArray>();  // input, output, split, merge: params only
   for (auto &b : bl) {
-    JsonObject o = arr.add<JsonObject>();
+    JsonObject o = (b.io ? ioa : arr).add<JsonObject>();
+    if (b.io) o["role"] = b.io == IO_INPUT ? "input" : b.io == IO_OUTPUT ? "output" : b.io == IO_SPLIT ? "split" : "merge";
     o["slot"] = b.slot;
     o["path"] = b.pathB ? "B" : "A";
     o["model"] = b.model;
@@ -218,22 +365,31 @@ String presetText() {
       o["category"] = it->second.cat;
     }
     o["on"] = b.on;
-    JsonArray ps = o["params"].to<JsonArray>();
-    for (int k = 0; k < b.n && k < MAX_PARAMS; k++) {
-      JsonObject p = ps.add<JsonObject>();
-      p["i"] = k;
-      const PRow *r = it != ms.end() ? rowFor(b, it->second, k) : nullptr;
-      float v = b.p[k].v;
-      if (b.p[k].t == V_BOOL) p["value"] = v != 0;
-      else if (b.p[k].t == V_INT) p["value"] = (int)lroundf(v);
-      else p["value"] = roundf(v * 10000) / 10000;
-      if (r) {
-        p["name"] = r->name;
-        p["min"] = r->lo;
-        p["max"] = r->hi;
-        auto di = ds.find(r->disp);
-        p["shown"] = display(*r, di != ds.end() ? &di->second : nullptr, v);
+    if (b.special) o["special"] = true;
+    auto params = [&](JsonArray ps, const Param *pv, int n, int np, const MInfo *mi, int base) {
+      for (int k = 0; k < n && k < MAX_PARAMS; k++) {
+        JsonObject p = ps.add<JsonObject>();
+        p["i"] = base + k;
+        const PRow *r = mi ? rowFor(np, *mi, k) : nullptr;
+        float v = pv[k].v;
+        if (pv[k].t == V_BOOL) p["value"] = v != 0;
+        else if (pv[k].t == V_INT) p["value"] = (int)lroundf(v);
+        else p["value"] = roundf(v * 10000) / 10000;
+        if (r) {
+          p["name"] = r->name;
+          p["min"] = r->lo;
+          p["max"] = r->hi;
+          auto di = ds.find(r->disp);
+          p["shown"] = display(*r, di != ds.end() ? &di->second : nullptr, v);
+        }
       }
+    };
+    params(o["params"].to<JsonArray>(), b.p, b.n, b.np, it != ms.end() ? &it->second : nullptr, 0);
+    if (b.model2) {  // dual block: the second model's params are i = 64 + index
+      auto it2 = ms.find(b.model2);
+      o["model2"] = b.model2;
+      if (it2 != ms.end()) o["name2"] = it2->second.name;
+      params(o["params2"].to<JsonArray>(), b.p2, b.n2, b.np2, it2 != ms.end() ? &it2->second : nullptr, HALF2);
     }
   }
   String s;
@@ -330,20 +486,34 @@ void tSetParam(Ctx &x) {
   if (!blockAt(slot, b)) return x.fail("No block in that slot; see get_preset.");
   std::map<int, MInfo> ms;
   std::map<String, DInfo> ds;
-  loadInfo({(int)b.model}, ms, ds);
-  MInfo *m = ms.count(b.model) ? &ms[b.model] : nullptr;
-  int k = -1;
+  std::vector<int> ids = {(int)b.model};
+  if (b.model2) ids.push_back(b.model2);
+  loadInfo(ids, ms, ds);
+  MInfo *m1 = ms.count(b.model) ? &ms[b.model] : nullptr;
+  MInfo *m2 = b.model2 && ms.count(b.model2) ? &ms[b.model2] : nullptr;
+  auto row = [&](int k) -> const PRow * {
+    if (k >= HALF2) return m2 && k - HALF2 < b.n2 ? rowFor(b.np2, *m2, k - HALF2) : nullptr;
+    return m1 && k >= 0 && k < b.n ? rowFor(b.np, *m1, k) : nullptr;
+  };
+  int k = -1, hits = 0;
   JsonVariantConst pv = x.args["param"];
   if (pv.is<int>()) k = pv.as<int>();
-  else if (pv.is<const char *>() && m) {
+  else if (pv.is<const char *>()) {
     String want = pv.as<const char *>();
-    for (int i = 0; i < b.n; i++) {
-      const PRow *r = rowFor(b, *m, i);
-      if (r && r->name.equalsIgnoreCase(want)) k = i;
-    }
+    for (int i = 0; i < b.n; i++)
+      if (const PRow *r = row(i))
+        if (r->name.equalsIgnoreCase(want)) k = i, hits++;
+    for (int i = 0; i < b.n2; i++)
+      if (const PRow *r = row(HALF2 + i))
+        if (r->name.equalsIgnoreCase(want)) {
+          if (!hits) k = HALF2 + i;
+          hits++;
+        }
   }
-  if (k < 0 || k >= b.n) return x.fail("Unknown param; use its name or index i from get_preset.");
-  const PRow *r = m ? rowFor(b, *m, k) : nullptr;
+  if (hits > 1) return x.fail("Both models of this dual block have that param; use its index i from get_preset (the second model's are 64+).");
+  bool valid = k >= HALF2 ? k - HALF2 < b.n2 : k >= 0 && k < b.n;
+  if (!valid) return x.fail("Unknown param; use its name or index i from get_preset.");
+  const PRow *r = row(k);
   const DInfo *di = r && ds.count(r->disp) ? &ds[r->disp] : nullptr;
   JsonVariantConst vv = x.args["value"];
   float v;
@@ -351,13 +521,13 @@ void tSetParam(Ctx &x) {
   else if (vv.is<float>()) v = vv.as<float>();
   else if (vv.is<const char *>()) {
     String s = vv.as<const char *>();
+    std::vector<String> ch = choicesOf(di);
     int found = -1;
-    if (di)
-      for (size_t i = 0; i < di->choices.size(); i++)
-        if (di->choices[i].equalsIgnoreCase(s)) found = i;
+    for (size_t i = 0; i < ch.size(); i++)
+      if (ch[i].equalsIgnoreCase(s)) found = i;
     if (found >= 0) {
       v = found;
-      if (r && (int)di->choices.size() == (int)lroundf(r->hi - r->lo) + 1 && r->lo != 0) v += r->lo;
+      if (r && (int)ch.size() == (int)lroundf(r->hi - r->lo) + 1 && r->lo != 0) v += r->lo;
     } else if (s.equalsIgnoreCase("on") || s.equalsIgnoreCase("true")) v = 1;
     else if (s.equalsIgnoreCase("off") || s.equalsIgnoreCase("false")) v = 0;
     else return x.fail("value must be a number (raw, as in get_preset), true/false, or one of the choice names");
@@ -586,7 +756,7 @@ const Tool TOOLS[] = {
      R"({"type":"object","properties":{"slot":{"type":"integer"},"on":{"type":"boolean"}},"required":["slot","on"]})",
      tSetBlock, false},
     {"set_param",
-     "Set one block parameter in the edit buffer. param = name or index i from get_preset. value = raw number in "
+     "Set one block parameter in the edit buffer. param = name or index i from get_preset (a dual block's second model: params2, i = 64+). value = raw number in "
      "the param's min..max (e.g. Mix 0.35 shows as 35 %), true/false, or a choice name such as '1/8 Dotted'.",
      R"({"type":"object","properties":{"slot":{"type":"integer"},"param":{"type":["string","integer"]},"value":{"type":["number","string","boolean"]}},"required":["slot","param","value"]})",
      tSetParam, false},

@@ -21,7 +21,21 @@ struct Block {
   uint8_t np;      // ordinary params (11.3); values after these are "@" params (op 30 with 29: false)
   uint8_t n;       // all values (11.2)
   Param p[MAX_PARAMS];
+  // Dual blocks (amp+cab, cab+cab, ...; 24.23 true): the second model (24.26) and its values
+  // (key 12). Its params are addressed as k = HALF2 + index everywhere (web, MCP, op 30 26: 1).
+  uint16_t model2;  // 0 = not a dual block
+  uint8_t np2, n2;
+  Param p2[MAX_PARAMS];
+  bool special;     // slot kind 7 (looper and the like): model in key 8, values in key 7
+  uint8_t io;       // IO_*: the fixed input / output / split / merge slots (not counted as blocks)
 };
+enum : uint8_t { IO_NONE, IO_INPUT, IO_OUTPUT, IO_SPLIT, IO_JOIN };
+static const int NIO = 4;
+static const int HALF2 = 64;
+inline Param *param(Block &b, int k) {
+  if (k >= HALF2) return k - HALF2 < b.n2 ? &b.p2[k - HALF2] : nullptr;
+  return k >= 0 && k < b.n ? &b.p[k] : nullptr;
+}
 
 struct State {
   bool usb = false;
@@ -36,11 +50,14 @@ struct State {
   char snaps[NSNAP][20] = {};
   int nblocks = 0;
   Block blocks[MAX_BLOCKS];
+  // Input (slot 0), output (9), split (10), merge (19): params only (op 30 by slot, like blocks).
+  int nio = 0;
+  Block io[NIO];
 };
 
 extern State S;
 void lock();
 void unlock();
-Block *findBlock(int slot);  // call with the lock held
+Block *findBlock(int slot);  // blocks and the I/O slots; call with the lock held
 
 }  // namespace st
