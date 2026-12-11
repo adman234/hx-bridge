@@ -11,3 +11,4 @@ String presetsJson();
 String presetJson();
 String undoJson();     // the undo log, newest first
 String globalsJson();  // writable global settings with current values (blocks: HTTP/MCP handlers only)
+String irsJson(bool refresh = false);  // {irs: [{slot (from 1), name, md5}]}; refresh re-reads the Stomp

@@ -183,6 +183,13 @@ String hz(float v) {
 // The value as the Stomp shows it: HX Edit's display spec when there is one (the page's
 // fmtSpec), else the page's fallback rules (fmt).
 String display(const PRow &r, const DInfo *d, float v) {
+  if (r.disp == "ir_select") {  // IR slot from 1: show the IR's name
+    static store::IrInfo l[store::IR_SLOTS];
+    int n = irCache(l, store::IR_SLOTS), slot = (int)lroundf(v);
+    for (int i = 0; i < n; i++)
+      if (l[i].slot + 1 == slot) return String(slot) + " " + l[i].name;
+    return String(slot) + (n >= 0 ? " (empty)" : "");
+  }
   if (d && d->spec.length()) {
     JsonDocument j;
     if (!deserializeJson(j, d->spec)) {
@@ -726,6 +733,21 @@ void tSetGlobal(Ctx &x) {
   runCmd(c, x, 6000);
 }
 
+void tListIrs(Ctx &x) {
+  if (!live(x)) return;
+  x.text = irsJson(true);
+}
+
+void tDeleteIr(Ctx &x) {
+  if (!live(x)) return;
+  Cmd c;
+  c.kind = C_IRDEL;
+  c.a = (x.args["slot"] | 0) - 1;
+  c.b = (x.args["force"] | false) ? 1 : 0;
+  strArg(x, "expect_name", c.expect, sizeof c.expect);
+  runCmd(c, x, 60000);
+}
+
 struct Tool {
   const char *name, *desc, *schema;
   void (*fn)(Ctx &);
@@ -819,6 +841,16 @@ const Tool TOOLS[] = {
      "to the undo log. Global settings affect every preset.",
      R"({"type":"object","properties":{"id":{"type":"integer"},"value":{"type":["number","boolean"]}},"required":["id","value"]})",
      tSetGlobal, false, true},
+    {"list_irs",
+     "The impulse responses stored on the Stomp: slot (1-128), name and md5. An IR block (IR 1024/2048) picks one with "
+     "set_param \"IR Select\" = its slot. New IRs are imported from the bridge's web page or tools/irs.py.",
+     S_NONE, tListIrs, true},
+    {"delete_ir",
+     "Delete a stored IR. This can't be undone (the Stomp has no way to read an IR back). Refused while a stored "
+     "preset uses it (the check reads every preset, about 10 s) unless force is true; presets that use a deleted IR "
+     "lose their cab sound.",
+     R"J({"type":"object","properties":{"slot":{"type":"integer","description":"IR slot from list_irs (1-128)"},"expect_name":{"type":"string","description":"The IR's name now, from list_irs"},"force":{"type":"boolean","description":"Delete even if presets use it"}},"required":["slot","expect_name"]})J",
+     tDeleteIr, false, true},
 };
 
 String rpcResult(JsonVariantConst id, const std::function<void(JsonObject)> &fill) {
@@ -864,8 +896,8 @@ String handle(const char *body, size_t len) {
           "Controls a Line 6 HX Stomp XL through the HX bridge. Read get_preset first. Edits change the edit buffer "
           "only (selecting another preset discards them) until saved: save_preset writes over a stored preset "
           "(name the preset you expect there), save_to_scratch uses position 13 'CLAUDE TEST' for experiments. "
-          "Every stored-preset and global-setting change is kept in the undo log (list_undo, undo). Prefer the "
-          "scratch slot unless the user asked to change a particular preset.";
+          "Every stored-preset and global-setting change is kept in the undo log (list_undo, undo); IR deletes "
+          "are not. Prefer the scratch slot unless the user asked to change a particular preset.";
     });
   }
   if (method == "ping") return rpcResult(id, [](JsonObject) {});

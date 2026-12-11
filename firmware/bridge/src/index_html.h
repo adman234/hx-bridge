@@ -127,6 +127,8 @@ a{color:var(--acc)}
 <form method="post" action="/wifi" style="display:flex;flex-direction:column;gap:8px"><input type="text" name="ssid" placeholder="Wi-Fi name" autocomplete="off"><input type="password" name="pass" placeholder="Password"><button class="btn">Save and restart</button></form></section>
 <section><h3>Undo history</h3><p>Every preset and global change made from here or by Claude. Undo puts back what it replaced.</p><button class="btn sec" id="undoBtn">Undo the last change</button><div id="undoList"></div></section>
 <section><h3>Global EQ and tempo</h3><p>These affect every preset. Changes go in the undo history.</p><div id="globList"></div></section>
+<section><h3>Impulse responses</h3><p>The IRs stored on the Stomp. An IR block picks one with IR Select. Importing a .wav resamples it to 48 kHz and keeps the first 2048 samples of its first channel. A delete can't be undone, and the bridge checks the presets first (about 10 s).</p><div id="irList"></div>
+<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px"><input type="file" id="irFile" accept=".wav,audio/*"><select id="irSlot"></select><button class="btn sec" id="irBtn">Import IR</button></div></section>
 <section><h3>Model names</h3><p id="catInfo"></p></section>
 <section><h3>Firmware</h3><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
 </div></div></div>
@@ -165,7 +167,7 @@ function fmtSpec(sp,m,v){const F=sp.format;
  if(Array.isArray(F)){const e=F.find(e=>x>=e.lowerBound&&x<e.upperBound)||F[F.length-1];return cf(e.formatUnits||e.format||'%.1f',x*(e.unitsMultiplier||1))}
  if(typeof F=='string')return cf(sp.formatUnits||F,x);
  return sp.isDiscrete?String(Math.round(x)):(Math.round(x*10)/10).toString()}
-function fmt(m,v){const d=m.d||'';const sp=ctl&&ctl[d];if(sp)try{return fmtSpec(sp,m,v)}catch(_){}
+function fmt(m,v){const d=m.d||'';if(d=='ir_select'){const i=Math.round(v),r=IRS.find(x=>x.slot==i);return i+' '+(r?r.name:IRS.loaded?'(empty)':'')}const sp=ctl&&ctl[d];if(sp)try{return fmtSpec(sp,m,v)}catch(_){}
  if(m.vt==2)return v?'On':'Off';
  if(m.vt==0)return String(Math.round(v)+(d.includes('1based')?1:0));
  if(/cut$/.test(d)){if(d.includes('high')&&v>=m.max-1)return'Off';if(d.includes('low')&&v<=20)return'Off';return hz(v)}
@@ -183,7 +185,8 @@ function connect(){ws=new WebSocket(`ws://${location.host}/ws`);
  ws.onclose=()=>{status={};renderStatus();setTimeout(connect,1500)};ws.onopen=()=>renderStatus()}
 function on(m){switch(m.t){
  case'result':if(!m.ok||/^(saved|renamed|copied|swapped|put back|wrote)|->/.test(m.msg))toast(m.msg);if($('setSheet').classList.contains('open')){loadUndo();if(/->|global/.test(m.msg))loadGlobals()}break;
- case'status':status=m;renderStatus();break;
+ case'status':status=m;renderStatus();if(m.cfg&&!IRS.loaded)loadIrs();break;
+ case'irs':loadIrs();break;
  case'presets':presets=m.names||[];renderList();renderPreset();break;
  case'preset':{const same=P&&P.pos==m.pos&&P.name==m.name;P=m;(m.blocks||[]).concat(m.io||[]).forEach(b=>{if(b.v2)b.v2.forEach((x,i)=>b.v[64+i]=x)});if(!same||!blk(sel))sel=P.blocks.length?(blk(focus)||P.blocks.find(b=>b.on)||P.blocks[0]).s:null;renderAll();break}
  case'loading':if(P){P.loading=true;P.pos=m.pos;renderPreset()}break;
@@ -193,6 +196,7 @@ function on(m){switch(m.t){
  case'block':{const b=blk(m.s);if(b){b.on=m.on;renderChain();if(b.s==sel)renderEditorHead()}break}
  case'param':{const b=blk(m.s);if(!b)break;if(drag&&drag.s==m.s&&drag.k==m.k&&Date.now()-drag.t<800)break;b.v[m.k]=typeof b.v[m.k]=='boolean'?!!m.v:m.v;if(b.s==sel)updateParam(b,m.k);break}}}
 function blk(s){return P&&(P.blocks.find(b=>b.s==s)||(P.io||[]).find(b=>b.s==s))}
+let IRS=[];function loadIrs(){fetch('/api/irs').then(r=>r.json()).then(j=>{IRS=j.irs||[];IRS.loaded=true;renderEditor();if(typeof renderIrs=='function')renderIrs()}).catch(()=>{})}
 const ION={in:'Input',out:'Output',split:'Split',join:'Merge'};
 function renderAll(){renderPreset();renderSnaps();renderChain();renderEditor()}
 function renderStatus(){const open=ws&&ws.readyState==1,live=status.usb&&status.editor&&status.notify;
@@ -317,6 +321,21 @@ function loadGlobals(){const e=$('globList');e.innerHTML='<p>Reading…</p>';fet
   b.onclick=()=>{if(bool)return send({t:'gset',id:g.id,v:!g.value});const n=prompt(g.name+' ('+g.min+' to '+g.max+(g.unit?' '+g.unit:'')+')',g.value);if(n==null||n.trim()=='')return;const x=parseFloat(n);
    if(isNaN(x)||x<g.min||x>g.max)return toast('Use a number from '+g.min+' to '+g.max);send({t:'gset',id:g.id,v:x})};
   r.append(t,v,b);e.appendChild(r)})}).catch(()=>{e.innerHTML='<p>Could not read them.</p>'})}
+function renderIrs(){const e=$('irList'),s=$('irSlot');if(!e)return;e.innerHTML='';
+ if(!IRS.loaded){e.innerHTML='<p>Reading…</p>';return}if(!IRS.length)e.innerHTML='<p>No IRs stored.</p>';
+ IRS.forEach(x=>{const r=document.createElement('div');r.className='urow';const t=document.createElement('span');t.style.flex='1';t.textContent=x.slot+'  '+x.name;
+  const b=document.createElement('button');b.className='mini';b.textContent='Delete';b.onclick=()=>irDelete(x);r.append(t,b);e.appendChild(r)});
+ const keep=s.value;s.innerHTML='';let first=0;for(let i=1;i<=128;i++){const r=IRS.find(x=>x.slot==i);if(!r&&!first)first=i;const o=document.createElement('option');o.value=i;o.textContent='Into slot '+i+(r?' (replaces '+r.name+')':' (empty)');s.appendChild(o)}
+ s.value=keep&&!IRS.find(x=>x.slot==+keep)?keep:String(first||1)}
+// POST to the bridge; offers to go ahead anyway when presets use the IR (force=1).
+async function irPost(url,body,what){toast(what+'…');for(const force of[0,1]){const r=await fetch(url+(force?'&force=1':''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body});const t=(await r.text()).trim();
+  if(r.ok){toast(t);loadIrs();return true}if(!force&&/use IR/.test(t)&&confirm(t.replace(/ \(force to go ahead\)/,'')+'. Those presets would lose this IR. Go ahead anyway?'))continue;toast(t);return false}}
+function irDelete(x){if(confirm('Delete IR '+x.slot+' '+Q(x.name)+'? This can\'t be undone.'))irPost('/api/irs/delete?slot='+x.slot+'&expect='+encodeURIComponent(x.name),'','Checking the presets')}
+$('irBtn').onclick=async()=>{const f=$('irFile').files[0];if(!f)return toast('Pick a .wav file first');const slot=+$('irSlot').value,cur=IRS.find(x=>x.slot==slot);
+ let name=prompt('Name for the IR',f.name.replace(/\.[^.]+$/,'').replace(/[^\x20-\x7e]/g,'').slice(0,63));if(name==null)return;name=name.replace(/[^\x20-\x7e]/g,'').trim().slice(0,63);if(!name)return toast('The IR needs a name');
+ if(cur&&!confirm('Replace IR '+slot+' '+Q(cur.name)+'? This can\'t be undone.'))return;
+ let smp;try{const ctx=new OfflineAudioContext(1,2048,48000);const buf=await ctx.decodeAudioData(await f.arrayBuffer());smp=new Float32Array(2048);smp.set(buf.getChannelData(0).subarray(0,2048))}catch(_){return toast('Could not read that file as audio')}
+ irPost('/api/irs?slot='+slot+'&name='+encodeURIComponent(name)+'&expect='+encodeURIComponent(cur?cur.name:''),smp.buffer,cur?'Checking the presets':'Importing')};
 function select(i){if(!presets.length&&!P)return;const n=presets.length||128;i=(i+n)%n;send({t:'select',pos:i});if(P){P.loading=true;P.pos=i;renderPreset()}}
 function loadCat(){if(loadCat.busy)return;loadCat.busy=1;fetch('/catalog.json').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.m){cat=j.m;ctl=j.d||null;renderAll();renderStatus()}}).catch(()=>{}).finally(()=>loadCat.busy=0)}
 const NOADD={io:1,fixed:1,cabmicirswithpan:1};let pick=null;
@@ -335,7 +354,7 @@ $('mfilter').oninput=renderModels;
 function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'))}
 $('openList').onclick=()=>{manage=false;pmode=null;renderPick();renderList();$('listSheet').classList.add('open');const c=$('plist').querySelector('.cur');if(c)c.scrollIntoView({block:'center'})};
 $('prev').onclick=()=>P&&select(P.pos-1);$('next').onclick=()=>P&&select(P.pos+1);
-$('setBtn').onclick=()=>{renderStatus();$('setSheet').classList.add('open');loadUndo();loadGlobals()};
+$('setBtn').onclick=()=>{renderStatus();$('setSheet').classList.add('open');loadUndo();loadGlobals();loadIrs()};
 $('filter').oninput=renderList;$('refresh').onclick=()=>{send({t:'refresh'});toast('Re-reading…')};
 document.querySelectorAll('.sheet').forEach(s=>s.onclick=e=>{if(e.target==s||e.target.hasAttribute('data-close'))closeSheets()});
 $('fwBtn').onclick=async()=>{const f=$('fw').files[0];if(!f)return toast('Choose a .bin file first');const fd=new FormData();fd.append('firmware',f);toast('Uploading…');

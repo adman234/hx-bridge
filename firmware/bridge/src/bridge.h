@@ -3,6 +3,7 @@
 // web page and MCP. Writes to stored presets and global settings go through store.h, which
 // keeps what they replace in the undo log first.
 #include <Arduino.h>
+#include "store.h"
 
 // C_DEBUG: a = channel (0 cfg, 1 editor, 2 notify), b = 0 reopen now, 1 stop its keepalives,
 // 2 restart the bridge at once without closing the channels (simulates a crash).
@@ -23,6 +24,11 @@ enum CmdKind : uint8_t {
   C_UNDO,     // v = undo entry (0 = the newest one not undone)
   C_GSET,     // a = global setting id (must be in store's table), v = value
   C_GREAD,    // a = global setting id: result msg "id vtype value"
+  // IRs. A slot that holds an IR is only replaced or deleted when expect = its name, and not
+  // while a stored preset uses it unless b = 1 (that scan reads every preset: about 20 s).
+  C_IRLIST,   // refresh the IR list (irCache())
+  C_IRPUT,    // a = IR slot, name, expect (empty for an empty slot): import xferBlob (8192 B)
+  C_IRDEL,    // a = IR slot, expect
 };
 // The scratch slot for experiments ("CLAUDE TEST").
 static const int SCRATCH_POS = 13;
@@ -45,15 +51,17 @@ struct Cmd {
   int16_t a = 0, b = 0;  // select: a = position; snap: a = n; toggle: a = slot, b = on; param: a = slot, b = index
   float v = 0;
   uint16_t id = 0;  // nonzero: the result is kept for bridgeWait()
-  char name[17] = "";
-  char expect[17] = "";
+  char name[64] = "";    // preset names: 16 characters at most (cleanName); IR names up to 63
+  char expect[64] = "";
 };
 // C_PREAD / C_PWRITE: one blob at a time (malloc'd; whoever takes it frees it).
 extern uint8_t *xferBlob;
 extern size_t xferLen;
 // Preset names: printable ASCII, at most 16 characters (the Stomp's limit). Returns false if
 // nothing usable is left.
-bool cleanName(const char *in, char *out, size_t cap);
+bool cleanName(const char *in, char *out, size_t cap, size_t maxLen = 16);
+// The IR list as last read from the Stomp (-1 = not read yet). Copies under the lock.
+int irCache(store::IrInfo *out, int max);
 uint16_t bridgeNextId();
 // Waits for the result of the command with this id: false on timeout. status < 0 = failed.
 bool bridgeWait(uint16_t id, uint32_t timeoutMs, int &status, String &msg);

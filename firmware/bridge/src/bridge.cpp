@@ -521,9 +521,9 @@ static void flushParams(bool force) {
 
 // ---------------------------------------------------------------- stored presets
 
-bool cleanName(const char *in, char *out, size_t cap) {
+bool cleanName(const char *in, char *out, size_t cap, size_t maxLen) {
   size_t n = 0;
-  for (const char *p = in; *p && n + 1 < cap && n < 16; p++)
+  for (const char *p = in; *p && n + 1 < cap && n < maxLen; p++)
     if (*p >= 32 && *p < 127) out[n++] = *p;
   while (n && out[n - 1] == ' ') n--;
   out[n] = 0;
@@ -554,6 +554,115 @@ static bool checkTarget(const Cmd &c, int pos, const char *expect) {
 
 uint8_t *xferBlob = nullptr;
 size_t xferLen = 0;
+
+// ---- IRs
+static store::IrInfo irs[store::IR_SLOTS];
+static int nIrs = -1;
+
+int irCache(store::IrInfo *out, int max) {
+  lock();
+  int n = min(nIrs, max);
+  for (int i = 0; i < n; i++) out[i] = irs[i];
+  unlock();
+  return n;
+}
+
+static int refreshIrs() {
+  static store::IrInfo tmp[store::IR_SLOTS];
+  int n = store::irList(tmp, store::IR_SLOTS);
+  if (n < 0) return n;
+  lock();
+  memcpy(irs, tmp, sizeof(store::IrInfo) * n);
+  nIrs = n;
+  unlock();
+  wsBroadcast("{\"t\":\"irs\"}");  // pages reload the list
+  return n;
+}
+
+static const store::IrInfo *irAt(int slot) {
+  for (int i = 0; i < nIrs; i++)
+    if (irs[i].slot == slot) return &irs[i];
+  return nullptr;
+}
+
+// Stored presets whose blocks use this IR (by md5): count, and "N name, ..." into out.
+static int irUsers(const char *md5, char *out, size_t cap) {
+  int n = 0, count;
+  *out = 0;
+  lock();
+  count = S.presetCount;
+  unlock();
+  size_t ml = strlen(md5);
+  if (ml < 16) return 0;
+  for (int pos = 0; pos < count; pos++) {
+    uint8_t *blob;
+    size_t len;
+    if (store::read(pos, &blob, &len) != 0) return -1;
+    bool hit = false;
+    for (size_t i = 0; !hit && i + ml <= len; i++) hit = blob[i] == md5[0] && !memcmp(blob + i, md5, ml);
+    free(blob);
+    if (!hit) continue;
+    char nm[26], one[40];
+    nameAt(pos, nm, sizeof nm);
+    snprintf(one, sizeof one, "%s%d %s", n ? ", " : "", pos + 1, nm);
+    strlcat(out, one, cap);
+    n++;
+  }
+  return n;
+}
+
+// Checks before replacing or deleting the IR in a slot. False (and finished) if refused.
+static bool irCheck(const Cmd &c, const store::IrInfo *cur, bool needExisting) {
+  if (!cur) {
+    if (needExisting) { finish(c, -1, "IR slot %d is empty", c.a + 1); return false; }
+    if (c.expect[0]) { finish(c, -1, "refused: IR slot %d is empty, not \"%s\"; nothing changed", c.a + 1, c.expect); return false; }
+    return true;
+  }
+  if (strcmp(cur->name, c.expect) != 0) {
+    finish(c, -1, "refused: IR slot %d holds \"%s\"%s; nothing changed", c.a + 1, cur->name, c.expect[0] ? ", not what you named" : " (say so in expect)");
+    return false;
+  }
+  if (c.b == 1) return true;
+  char users[100];
+  int n = irUsers(cur->md5, users, sizeof users);
+  if (n < 0) { finish(c, -1, "could not read the presets to check who uses IR %d; nothing changed", c.a + 1); return false; }
+  if (n > 0) { finish(c, -1, "refused: %d preset(s) use IR %d: %s (force to go ahead)", n, c.a + 1, users); return false; }
+  return true;
+}
+
+static void runIrCmd(const Cmd &c) {
+  if ((nIrs < 0 || c.kind == C_IRLIST) && refreshIrs() < 0) { finish(c, -1, "could not read the IR list"); return; }
+  if (c.kind == C_IRLIST) { finish(c, 0, "%d IRs", nIrs); return; }
+  if (c.a < 0 || c.a >= store::IR_SLOTS) { finish(c, -1, "IR slot %d is out of range (1-%d)", c.a + 1, store::IR_SLOTS); return; }
+  store::IrInfo cur;
+  const store::IrInfo *p = irAt(c.a);
+  if (p) cur = *p;
+  if (c.kind == C_IRDEL) {
+    if (!irCheck(c, p ? &cur : nullptr, true)) return;
+    int st = store::irDelete(c.a);
+    refreshIrs();
+    if (st == 0) finish(c, 0, "deleted IR %d \"%s\"", c.a + 1, cur.name);
+    else finish(c, -1, "delete of IR %d failed (%d)", c.a + 1, st);
+    return;
+  }
+  // C_IRPUT
+  lock();
+  uint8_t *data = xferBlob;
+  size_t len = xferLen;
+  xferBlob = nullptr;
+  xferLen = 0;
+  unlock();
+  char nm[store::IR_NAME];
+  if (!data || len != store::IR_BYTES) { free(data); finish(c, -1, "import: need %u bytes of samples", (unsigned)store::IR_BYTES); return; }
+  if (!cleanName(c.name, nm, sizeof nm, store::IR_NAME - 1)) { free(data); finish(c, -1, "import: the IR needs a name"); return; }
+  if (!irCheck(c, p ? &cur : nullptr, false)) { free(data); return; }
+  int st = store::irImport(c.a, nm, data);
+  free(data);
+  refreshIrs();
+  const store::IrInfo *now = irAt(c.a);
+  if (st == 0 && now) finish(c, 0, "imported IR %d \"%s\"", c.a + 1, now->name);
+  else finish(c, -1, "import into IR slot %d failed (%d)", c.a + 1, st);
+}
 
 static void runPresetCmd(const Cmd &c) {
   char what[40], nm[17], from[26];
@@ -851,6 +960,11 @@ static void runCommand(const Cmd &c) {
     case C_PWRITE:
       runPresetCmd(c);
       break;
+    case C_IRLIST:
+    case C_IRPUT:
+    case C_IRDEL:
+      runIrCmd(c);
+      break;
     case C_UNDO: {
       char m[120];
       int st = store::undo((uint32_t)c.v, m, sizeof m);
@@ -888,6 +1002,7 @@ static void runCommand(const Cmd &c) {
     case C_REFRESH:
       logf("refresh requested");
       needList = true;
+      nIrs = -1;  // re-read the IR list on first use
       scheduleCurrent(0);
       break;
     case C_DEBUG: {
@@ -996,6 +1111,7 @@ static bool openChannel(hx::Channel &c) {
     ok = hx::request(hx::cfg, 254, writeEmptyMap) >= 0;
     if (!ok) hx::cfg.up = false;
     needList = true;
+    nIrs = -1;
   }
   // After the editor or notify channel (re)opens, changes may have been missed: re-read.
   if (ok && &c != &hx::cfg) scheduleCurrent(200);

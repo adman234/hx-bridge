@@ -148,6 +148,78 @@ int saveEdit(int pos, const char *name) {
   return st;
 }
 
+// ---------------------------------------------------------------- IRs
+
+int irList(IrInfo *out, int max) {
+  int st = hx::request(hx::cfg, 13, [](mpack_writer_t *w) {
+    mpack_start_map(w, 1);
+    mpack_write_uint(w, 101);
+    mpack_write_uint(w, 2);
+    mpack_finish_map(w);
+  }, 5000);
+  if (st != 0) return st > 0 ? -100 - st : st;
+  MpTree t(hx::replyData(), hx::replyLen());
+  mpack_node_t a = mpGet(t.root, 104);
+  if (!mpIsArray(a)) return -23;
+  int n = 0;
+  for (size_t i = 0; i < mpack_node_array_length(a) && n < max; i++) {
+    mpack_node_t e = mpack_node_array_at(a, i);
+    IrInfo &r = out[n++];
+    r.slot = mpInt(mpGet(e, 112), -1);
+    mpStr(mpGet(e, 109), r.name, sizeof r.name);
+    mpStr(mpGet(e, 104), r.md5, sizeof r.md5);
+  }
+  return n;
+}
+
+int irImport(int slot, const char *name, const uint8_t *data) {
+  if (slot < 0 || slot >= IR_SLOTS || !data) return -20;
+  // 113: a checksum the Stomp checks (it drops the IR quietly if it's wrong): the sum of the
+  // 2048 samples read as little-endian uint32, modulo 2^32.
+  uint32_t tag = 0;
+  for (size_t i = 0; i < IR_BYTES; i += 4) tag += (uint32_t)data[i] | (uint32_t)data[i + 1] << 8 | (uint32_t)data[i + 2] << 16 | (uint32_t)data[i + 3] << 24;
+  if (section(true) < 0) return -21;
+  int st = requestDone(hx::cfg, 9, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 9);
+    mpack_write_uint(w, 112);
+    mpack_write_uint(w, slot);
+    mpack_write_uint(w, 113);
+    mpack_write_uint(w, tag);
+    mpack_write_uint(w, 109);
+    writeName(w, name);
+    mpack_write_uint(w, 114);
+    mpack_write_uint(w, 1);
+    mpack_write_uint(w, 115);
+    mpack_write_uint(w, 3);
+    mpack_write_uint(w, 123);
+    mpack_write_bool(w, false);
+    mpack_write_uint(w, 124);
+    mpack_write_bool(w, false);
+    mpack_write_uint(w, 125);
+    mpack_write_uint(w, 0);
+    mpack_write_uint(w, 110);
+    mpack_write_str(w, (const char *)data, IR_BYTES);  // str16, as HX Edit sends it (like preset blobs)
+    mpack_finish_map(w);
+  }, 8000);
+  section(false);
+  logf("store: imported IR \"%s\" into %d -> %d", name, slot, st);
+  return st;
+}
+
+int irDelete(int slot) {
+  if (slot < 0 || slot >= IR_SLOTS) return -20;
+  if (section(true) < 0) return -21;
+  int st = requestDone(hx::cfg, 15, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 1);
+    mpack_write_uint(w, 112);
+    mpack_write_uint(w, slot);
+    mpack_finish_map(w);
+  }, 5000);
+  section(false);
+  logf("store: deleted IR %d -> %d", slot, st);
+  return st;
+}
+
 // ---------------------------------------------------------------- undo log
 
 static String pathOf(uint32_t seq) {

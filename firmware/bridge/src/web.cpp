@@ -133,6 +133,31 @@ String undoJson() {
   return serialize(d);
 }
 
+String irsJson(bool refresh) {
+  static store::IrInfo l[store::IR_SLOTS];
+  int n = irCache(l, store::IR_SLOTS);
+  if (n < 0 || refresh) {
+    Cmd c;
+    c.kind = C_IRLIST;
+    int st;
+    String msg;
+    bridgeRun(c, 6000, st, msg);
+    n = irCache(l, store::IR_SLOTS);
+  }
+  JsonDocument d;
+  d["t"] = "irs";
+  d["slots"] = store::IR_SLOTS;
+  JsonArray a = d["irs"].to<JsonArray>();
+  for (int i = 0; i < n; i++) {
+    JsonObject o = a.add<JsonObject>();
+    o["slot"] = l[i].slot + 1;
+    o["name"] = l[i].name;
+    o["md5"] = l[i].md5;
+  }
+  if (n < 0) d["error"] = "could not read the IR list";
+  return serialize(d);
+}
+
 String globalsJson() {
   int n;
   const store::GlobalDef *defs = store::globalDefs(&n);
@@ -397,6 +422,51 @@ void webBegin() {
       nullptr,
       [](AsyncWebServerRequest *r, uint8_t *data, size_t len, size_t index, size_t total) {
         if (total > store::MAX_BLOB) return;
+        if (!index) r->_tempObject = malloc(total);
+        if (r->_tempObject && index + len <= total) memcpy((uint8_t *)r->_tempObject + index, data, len);
+      });
+  // IRs: GET /api/irs lists them. POST /api/irs?slot=N&name=X&expect=<name now, or empty>
+  // [&force=1] with 8192 bytes of float32 samples (48 kHz, little-endian) as the body imports one;
+  // POST /api/irs/delete?slot=N&expect=X[&force=1] deletes one. Slots count from 1 here, as on
+  // the Stomp. Without force, replacing or deleting an IR that a stored preset uses is refused.
+  // (registered before /api/irs, which would also match this path)
+  server.on("/api/irs/delete", HTTP_POST, [](AsyncWebServerRequest *r) {
+    Cmd c;
+    c.kind = C_IRDEL;
+    c.a = (r->hasParam("slot") ? r->getParam("slot")->value().toInt() : 0) - 1;
+    c.b = r->hasParam("force") && r->getParam("force")->value() == "1" ? 1 : 0;
+    strlcpy(c.expect, r->hasParam("expect") ? r->getParam("expect")->value().c_str() : "", sizeof c.expect);
+    int st;
+    String msg;
+    bool got = bridgeRun(c, 60000, st, msg);
+    r->send(got && st >= 0 ? 200 : 409, "text/plain", (got ? msg : String("timed out")) + "\n");
+  });
+  server.on("/api/irs", HTTP_GET, [](AsyncWebServerRequest *r) { r->send(200, "application/json", irsJson(r->hasParam("refresh"))); });
+  server.on(
+      "/api/irs", HTTP_POST,
+      [](AsyncWebServerRequest *r) {
+        if (!r->_tempObject || r->contentLength() != store::IR_BYTES)
+          return r->send(400, "text/plain", "the body must be 8192 bytes: 2048 float32 samples\n");
+        Cmd c;
+        c.kind = C_IRPUT;
+        c.a = (r->hasParam("slot") ? r->getParam("slot")->value().toInt() : 0) - 1;
+        c.b = r->hasParam("force") && r->getParam("force")->value() == "1" ? 1 : 0;
+        strlcpy(c.name, r->hasParam("name") ? r->getParam("name")->value().c_str() : "", sizeof c.name);
+        strlcpy(c.expect, r->hasParam("expect") ? r->getParam("expect")->value().c_str() : "", sizeof c.expect);
+        lock();
+        free(xferBlob);
+        xferBlob = (uint8_t *)r->_tempObject;
+        xferLen = r->contentLength();
+        r->_tempObject = nullptr;
+        unlock();
+        int st;
+        String msg;
+        bool got = bridgeRun(c, 60000, st, msg);
+        r->send(got && st >= 0 ? 200 : 409, "text/plain", (got ? msg : String("timed out")) + "\n");
+      },
+      nullptr,
+      [](AsyncWebServerRequest *r, uint8_t *data, size_t len, size_t index, size_t total) {
+        if (total != store::IR_BYTES) return;
         if (!index) r->_tempObject = malloc(total);
         if (r->_tempObject && index + len <= total) memcpy((uint8_t *)r->_tempObject + index, data, len);
       });

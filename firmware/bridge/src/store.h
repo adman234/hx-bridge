@@ -67,6 +67,23 @@ struct GlobalDef {
 const GlobalDef *globalDef(uint16_t id);
 const GlobalDef *globalDefs(int *n);
 
+// Impulse responses. The Stomp stores IR_SLOTS fixed-length IRs of IR_SAMPLES float32 samples
+// (48 kHz); presets refer to one by the md5 of those 8192 bytes, not by its slot. The Stomp has
+// no known way to read an IR's samples back, so a deleted IR can't be put back by the bridge.
+static const int IR_SLOTS = 128;
+static const int IR_SAMPLES = 2048;
+static const size_t IR_BYTES = IR_SAMPLES * 4;
+static const int IR_NAME = 64;  // with the NUL
+struct IrInfo {
+  int16_t slot;
+  char name[IR_NAME];
+  char md5[33];
+};
+int irList(IrInfo *out, int max);  // op 13: the stored IRs, or a negative error
+// op 9: stores 8192 bytes of float32 samples (little-endian) into a slot.
+int irImport(int slot, const char *name, const uint8_t *data);
+int irDelete(int slot);  // op 15
+
 // Called by the bridge for every notification (async completions: 1 and 20).
 void onNotify(int ev, uint16_t tx, int status);
 

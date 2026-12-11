@@ -79,6 +79,10 @@ async def main(host, save):
             tempo = next(x for x in g if x["name"] == "Tempo")
             await call("set_global", id=tempo["id"], value=tempo["max"] + 1, expect_ok=False)
             await call("set_global", id=28, value=1, expect_ok=False)
+            irs = json.loads(await call("list_irs"))["irs"]
+            if irs:  # refused: wrong name (nothing is deleted)
+                await call("delete_ir", slot=irs[0]["slot"], expect_name="NOT THIS NAME", expect_ok=False)
+            await call("delete_ir", slot=128 if len(irs) < 128 else 0, expect_name="x", expect_ok=False)
             if save:
                 await call("save_to_scratch")
                 await call("undo")
