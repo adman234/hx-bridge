@@ -1,8 +1,9 @@
 """Smoke test of the bridge's MCP endpoint with the official MCP Python SDK.
 
 Runs on preset 14 "CLAUDE TEST" (position 13) and only changes its edit buffer, which is
-discarded at the end by loading it again. Nothing is saved unless --save is given, and then
-only to that preset (the bridge refuses any other).
+discarded at the end by loading it again. The stored-preset and global tools are only called
+in ways the bridge must refuse (wrong expect_name, unlisted id, out of range), plus the
+read-only ones. With --save it also saves to the scratch slot and undoes that.
 
     .venv/Scripts/python.exe tools/mcp_smoke.py [--host hx-bridge.local] [--save]
 """
@@ -31,15 +32,15 @@ async def main(host, save):
             print("tools:", [t.name for t in tools.tools])
             fails = 0
 
-            async def call(name, expect_ok=True, **args):
+            async def call(tool, expect_ok=True, **args):
                 nonlocal fails
-                r = await s.call_tool(name, args)
+                r = await s.call_tool(tool, args)
                 text = r.content[0].text if r.content else ""
                 ok = not (getattr(r, "is_error", None) if hasattr(r, "is_error") else r.isError)
                 mark = "ok " if ok == expect_ok else "BAD"
                 if ok != expect_ok:
                     fails += 1
-                print(f"{mark} {name} {args} -> {text[:110]}")
+                print(f"{mark} {tool} {args} -> {text[:110]}")
                 return text
 
             def layout(t):
@@ -68,8 +69,19 @@ async def main(host, save):
             await call("delete_block", slot=free + 1)
             await call("select_snapshot", snapshot=1)
             await call("select_snapshot", snapshot=0)
+            # Stored presets and globals: only calls the bridge must refuse, and reads.
+            await call("save_preset", position=SCRATCH, expect_name="NOT THIS NAME", expect_ok=False)
+            await call("rename_preset", position=SCRATCH, expect_name="", name="X", expect_ok=False)
+            await call("copy_preset", **{"from": 0, "to": SCRATCH, "expect_name": "NOT THIS NAME"}, expect_ok=False)
+            await call("swap_presets", a=SCRATCH, b=SCRATCH, expect_name_a="x", expect_name_b="x", expect_ok=False)
+            await call("list_undo")
+            g = json.loads(await call("get_globals"))["globals"]
+            tempo = next(x for x in g if x["name"] == "Tempo")
+            await call("set_global", id=tempo["id"], value=tempo["max"] + 1, expect_ok=False)
+            await call("set_global", id=28, value=1, expect_ok=False)
             if save:
                 await call("save_to_scratch")
+                await call("undo")
             p = await call("select_preset", position=SCRATCH)  # discard the edits
             print("   ", layout(p))
             print("FAILED:", fails) if fails else print("all calls behaved as expected")

@@ -13,6 +13,7 @@
 #include "index_html.h"
 #include "log.h"
 #include "models.h"
+#include "store.h"
 #include "mcp.h"
 #include "state.h"
 
@@ -98,16 +99,53 @@ String presetJson() {
   return serialize(d);
 }
 
-static void setSaveName(const char *n) {
-  char b[17];
-  size_t k = 0;
-  for (; *n && k < 16; n++)
-    if (*n >= 32 && *n < 127) b[k++] = *n;  // the Stomp shows ASCII only
-  b[k] = 0;
-  if (!k) strcpy(b, "CLAUDE TEST");
-  lock();
-  strlcpy(saveName, b, sizeof saveName);
-  unlock();
+String undoJson() {
+  static store::UndoInfo list[store::UNDO_KEEP];
+  int n = store::listUndo(list, store::UNDO_KEEP);
+  JsonDocument d;
+  d["t"] = "undo";
+  JsonArray a = d["list"].to<JsonArray>();
+  for (int i = 0; i < n; i++) {
+    JsonObject o = a.add<JsonObject>();
+    o["seq"] = list[i].seq;
+    if (list[i].group != list[i].seq) o["group"] = list[i].group;
+    o["kind"] = list[i].kind == store::U_PRESET ? "preset" : "global";
+    o["what"] = list[i].what;
+    o["undone"] = list[i].undone;
+    if (list[i].kind == store::U_PRESET) {
+      o["pos"] = list[i].pos;
+      o["name"] = list[i].name;
+    } else {
+      o["id"] = list[i].id;
+      o["old"] = list[i].value;
+    }
+  }
+  return serialize(d);
+}
+
+String globalsJson() {
+  int n;
+  const store::GlobalDef *defs = store::globalDefs(&n);
+  JsonDocument d;
+  JsonArray a = d["globals"].to<JsonArray>();
+  for (int i = 0; i < n; i++) {
+    JsonObject o = a.add<JsonObject>();
+    o["id"] = defs[i].id;
+    o["name"] = defs[i].name;
+    o["min"] = defs[i].min;
+    o["max"] = defs[i].max;
+    o["unit"] = defs[i].unit;
+    Cmd c;
+    c.kind = C_GREAD;
+    c.a = defs[i].id;
+    int st;
+    String msg;
+    if (bridgeRun(c, 3000, st, msg) && st >= 0) {
+      int sp = msg.lastIndexOf(' ');
+      o["value"] = msg.substring(sp + 1).toFloat();
+    }
+  }
+  return serialize(d);
 }
 
 static void onWsMessage(AsyncWebSocketClient *client, const char *data, size_t len) {
@@ -151,9 +189,24 @@ static void onWsMessage(AsyncWebSocketClient *client, const char *data, size_t l
     c.a = d["s"] | -1;
     c.b = d["to"] | -1;
     if (c.a < 0 || c.b < 0) return;
-  } else if (!strcmp(t, "save")) {  // always to preset 13 (CLAUDE TEST); only the name can be chosen
-    c.kind = C_SAVE;
-    setSaveName(d["name"] | "CLAUDE TEST");
+  } else if (!strcmp(t, "psave") || !strcmp(t, "prename") || !strcmp(t, "pcopy") || !strcmp(t, "pswap")) {
+    // Stored presets: the page sends the name it shows for the target slot ("expect"); the
+    // bridge refuses if the slot holds something else, and keeps the old content for undo.
+    c.kind = !strcmp(t, "psave") ? C_PSAVE : !strcmp(t, "prename") ? C_PRENAME : !strcmp(t, "pcopy") ? C_PCOPY : C_PSWAP;
+    c.a = d["pos"] | -1;
+    c.b = d["to"] | -1;
+    strlcpy(c.name, d["name"] | "", sizeof c.name);
+    strlcpy(c.expect, d["expect"] | "", sizeof c.expect);
+    if (c.a < 0 || c.a >= MAX_PRESETS) return;
+    if ((c.kind == C_PCOPY || c.kind == C_PSWAP) && (c.b < 0 || c.b >= MAX_PRESETS)) return;
+  } else if (!strcmp(t, "undo")) {
+    c.kind = C_UNDO;
+    c.v = d["seq"] | 0;
+  } else if (!strcmp(t, "gset")) {
+    c.kind = C_GSET;
+    c.a = d["id"] | -1;
+    c.v = d["v"].is<bool>() ? (d["v"].as<bool>() ? 1.f : 0.f) : d["v"].as<float>();
+    if (c.a < 0) return;
   } else {
     return;
   }
@@ -176,6 +229,7 @@ static void onWsEvent(AsyncWebSocket *, AsyncWebSocketClient *client, AwsEventTy
 void webBegin() {
   if (!LittleFS.begin(true)) logf("LittleFS: mount failed");
   models::begin();
+  store::begin();
 
   ws.onEvent(onWsEvent);
   server.addHandler(&ws);
@@ -185,6 +239,9 @@ void webBegin() {
     r->send(res);
   });
   server.on("/log", HTTP_GET, [](AsyncWebServerRequest *r) { r->send(200, "text/plain", logText()); });
+#if HX_DEV
+  // Development build only (env xiao-dev): raw protocol access that bypasses the bridge's
+  // checks and the undo log. The normal build leaves all of these out.
   // Recovery testing: /api/debug?ch=editor&action=reopen|mute
   server.on("/api/debug", HTTP_GET, [](AsyncWebServerRequest *r) {
     String ch = r->hasParam("ch") ? r->getParam("ch")->value() : "";
@@ -277,10 +334,66 @@ void webBegin() {
     res->write('\n');
     r->send(res);
   });
+#endif
   server.on("/api/state", HTTP_GET, [](AsyncWebServerRequest *r) {
     String s = "{\"status\":" + statusJson() + ",\"presets\":" + presetsJson() + ",\"preset\":" + presetJson() + "}";
     r->send(200, "application/json", s);
   });
+
+  // Stored presets for PC backups: GET /api/stored?pos=N returns the raw blob (X-Preset-Name
+  // header). POST /api/stored?pos=N&expect=<name now>&name=<new name> with a blob body writes
+  // it back (the old content goes to the undo log first).
+  server.on(
+      "/api/stored", HTTP_ANY,
+      [](AsyncWebServerRequest *r) {
+        int pos = r->hasParam("pos") ? r->getParam("pos")->value().toInt() : -1;
+        if (pos < 0 || pos >= MAX_PRESETS) return r->send(400, "text/plain", "pos=0..127\n");
+        Cmd c;
+        int st = 0;
+        String msg;
+        if (r->method() == HTTP_GET) {
+          c.kind = C_PREAD;
+          c.a = pos;
+          if (!bridgeRun(c, 8000, st, msg) || st < 0) return r->send(503, "text/plain", msg + "\n");
+          lock();
+          uint8_t *blob = xferBlob;
+          size_t len = xferLen;
+          xferBlob = nullptr;
+          xferLen = 0;
+          String name = S.presets[pos];
+          unlock();
+          if (!blob) return r->send(500, "text/plain", "no blob\n");
+          AsyncResponseStream *res = r->beginResponseStream("application/octet-stream", len + 64);
+          res->addHeader("X-Preset-Name", name);
+          res->write(blob, len);
+          free(blob);
+          return r->send(res);
+        }
+        if (r->method() != HTTP_POST) return r->send(405, "text/plain", "GET or POST\n");
+        if (!r->_tempObject) return r->send(400, "text/plain", "no blob in the body\n");
+        lock();
+        free(xferBlob);
+        xferBlob = (uint8_t *)r->_tempObject;
+        xferLen = r->contentLength();
+        r->_tempObject = nullptr;
+        unlock();
+        c.kind = C_PWRITE;
+        c.a = pos;
+        strlcpy(c.expect, r->hasParam("expect") ? r->getParam("expect")->value().c_str() : "", sizeof c.expect);
+        strlcpy(c.name, r->hasParam("name") ? r->getParam("name")->value().c_str() : "", sizeof c.name);
+        bool got = bridgeRun(c, 15000, st, msg);
+        r->send(got && st >= 0 ? 200 : 409, "text/plain", msg + "\n");
+      },
+      nullptr,
+      [](AsyncWebServerRequest *r, uint8_t *data, size_t len, size_t index, size_t total) {
+        if (total > store::MAX_BLOB) return;
+        if (!index) r->_tempObject = malloc(total);
+        if (r->_tempObject && index + len <= total) memcpy((uint8_t *)r->_tempObject + index, data, len);
+      });
+  // The undo log, newest first.
+  server.on("/api/undo", HTTP_GET, [](AsyncWebServerRequest *r) { r->send(200, "application/json", undoJson()); });
+  // Global settings: the writable ones (store's table) with their current values.
+  server.on("/api/globals", HTTP_GET, [](AsyncWebServerRequest *r) { r->send(200, "application/json", globalsJson()); });
 
   // Model catalog: built on the PC from the local HX Edit install (tools/make_catalog.py).
   server.on("/catalog.json", HTTP_GET, [](AsyncWebServerRequest *r) {

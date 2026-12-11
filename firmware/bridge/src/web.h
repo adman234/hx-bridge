@@ -9,3 +9,5 @@ void wsBroadcast(const String &json);
 String statusJson();
 String presetsJson();
 String presetJson();
+String undoJson();     // the undo log, newest first
+String globalsJson();  // writable global settings with current values (blocks: HTTP/MCP handlers only)

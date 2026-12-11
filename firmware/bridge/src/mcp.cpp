@@ -1,7 +1,8 @@
 // MCP endpoint (Model Context Protocol, Streamable HTTP transport): POST /mcp with one JSON-RPC
 // message, answered with application/json. Stateless: no sessions, no server-to-client stream.
-// Tools work on the edit buffer like the phone page; the only stored-preset write is
-// save_to_scratch, which the bridge hard-wires to setlist 0 position 13 ("CLAUDE TEST").
+// Tools work on the edit buffer like the phone page, plus stored presets and global settings.
+// Every stored-preset write names the preset the caller expects in the target slot (refused
+// otherwise), and the bridge keeps what it replaces in the undo log (list_undo / undo).
 #include "mcp.h"
 
 #include <ArduinoJson.h>
@@ -15,6 +16,8 @@
 #include "log.h"
 #include "models.h"
 #include "state.h"
+#include "store.h"
+#include "web.h"
 
 using namespace st;
 
@@ -150,18 +153,10 @@ void wdtYield() {
 }
 
 bool runCmd(Cmd c, Ctx &x, uint32_t timeoutMs = 4000) {
-  c.id = bridgeNextId();
-  if (!bridgeCommand(c)) {
-    x.fail("The bridge is busy; try again.");
-    return false;
-  }
   int st = 0;
   String msg;
-  uint32_t t = millis();
-  bool got = false;
-  while (millis() - t < timeoutMs && !(got = bridgeWait(c.id, 0, st, msg))) wdtYield();
-  if (!got) {
-    x.fail("No answer from the bridge in time; check get_preset.");
+  if (!bridgeRun(c, timeoutMs, st, msg)) {
+    x.fail(msg + " Check get_preset.");
     return false;
   }
   x.text = msg;
@@ -463,20 +458,101 @@ void tMove(Ctx &x) {
   if (runCmd(c, x, 6000)) waitSettled(400);
 }
 
-void tSave(Ctx &x) {
+// Copies a string argument into a fixed field (truncated; the bridge cleans names).
+void strArg(Ctx &x, const char *key, char *out, size_t cap) { strlcpy(out, x.args[key] | "", cap); }
+
+bool posArg(Ctx &x, const char *key, int16_t &out) {
+  if (!x.args[key].is<int>()) {
+    x.fail(String(key) + " (0-127) is required");
+    return false;
+  }
+  int v = x.args[key].as<int>();
+  if (v < 0 || v >= MAX_PRESETS) {
+    x.fail(String(key) + " must be 0-127");
+    return false;
+  }
+  out = v;
+  return true;
+}
+
+void tSave(Ctx &x) {  // save_to_scratch: position 13, whatever it is called now
   if (!live(x)) return;
-  String nm = x.args["name"] | "CLAUDE TEST";
-  char b[17];
-  size_t k = 0;
-  for (size_t i = 0; i < nm.length() && k < 16; i++)
-    if (nm[i] >= 32 && nm[i] < 127) b[k++] = nm[i];
-  b[k] = 0;
-  if (!k) strcpy(b, "CLAUDE TEST");
-  lock();
-  strlcpy(saveName, b, sizeof saveName);
-  unlock();
   Cmd c;
-  c.kind = C_SAVE;
+  c.kind = C_PSAVE;
+  c.a = SCRATCH_POS;
+  lock();
+  strlcpy(c.expect, S.presets[SCRATCH_POS], sizeof c.expect);
+  unlock();
+  strArg(x, "name", c.name, sizeof c.name);
+  if (!c.name[0]) strlcpy(c.name, "CLAUDE TEST", sizeof c.name);
+  runCmd(c, x, 15000);
+}
+
+void tSavePreset(Ctx &x) {
+  if (!live(x)) return;
+  Cmd c;
+  c.kind = C_PSAVE;
+  if (!posArg(x, "position", c.a)) return;
+  strArg(x, "expect_name", c.expect, sizeof c.expect);
+  strArg(x, "name", c.name, sizeof c.name);
+  runCmd(c, x, 15000);
+}
+
+void tRename(Ctx &x) {
+  if (!live(x)) return;
+  Cmd c;
+  c.kind = C_PRENAME;
+  if (!posArg(x, "position", c.a)) return;
+  strArg(x, "expect_name", c.expect, sizeof c.expect);
+  strArg(x, "name", c.name, sizeof c.name);
+  runCmd(c, x, 15000);
+}
+
+void tCopy(Ctx &x) {
+  if (!live(x)) return;
+  Cmd c;
+  c.kind = C_PCOPY;
+  if (!posArg(x, "from", c.a) || !posArg(x, "to", c.b)) return;
+  strArg(x, "expect_name", c.expect, sizeof c.expect);
+  strArg(x, "name", c.name, sizeof c.name);
+  runCmd(c, x, 20000);
+}
+
+void tSwap(Ctx &x) {
+  if (!live(x)) return;
+  Cmd c;
+  c.kind = C_PSWAP;
+  if (!posArg(x, "a", c.a) || !posArg(x, "b", c.b)) return;
+  strArg(x, "expect_name_a", c.expect, sizeof c.expect);
+  strArg(x, "expect_name_b", c.name, sizeof c.name);
+  runCmd(c, x, 25000);
+}
+
+void tListUndo(Ctx &x) { x.text = undoJson(); }
+
+void tUndo(Ctx &x) {
+  if (!live(x)) return;
+  Cmd c;
+  c.kind = C_UNDO;
+  c.v = x.args["seq"] | 0;
+  runCmd(c, x, 20000);
+}
+
+void tGetGlobals(Ctx &x) {
+  if (!live(x)) return;
+  x.text = globalsJson();
+}
+
+void tSetGlobal(Ctx &x) {
+  if (!live(x)) return;
+  Cmd c;
+  c.kind = C_GSET;
+  c.a = x.args["id"] | -1;
+  if (!x.args["value"].is<float>() && !x.args["value"].is<bool>()) {
+    x.fail("value (a number) is required");
+    return;
+  }
+  c.v = x.args["value"].is<bool>() ? (x.args["value"].as<bool>() ? 1.f : 0.f) : x.args["value"].as<float>();
   runCmd(c, x, 6000);
 }
 
@@ -484,6 +560,7 @@ struct Tool {
   const char *name, *desc, *schema;
   void (*fn)(Ctx &);
   bool readOnly;
+  bool destructive;  // replaces stored data (kept in the undo log)
 };
 
 const char *S_NONE = R"({"type":"object","properties":{}})";
@@ -532,10 +609,46 @@ const Tool TOOLS[] = {
      R"({"type":"object","properties":{"slot":{"type":"integer"},"to":{"type":"integer"}},"required":["slot","to"]})",
      tMove, false},
     {"save_to_scratch",
-     "Save the edit buffer into preset 14 'CLAUDE TEST', the only stored preset this bridge may write (it is "
-     "replaced). Other presets can't be saved from here.",
+     "Save the edit buffer into position 13 (shown as 14), the scratch slot for experiments ('CLAUDE TEST'). Its "
+     "old content goes to the undo log.",
      R"({"type":"object","properties":{"name":{"type":"string","maxLength":16,"description":"Optional name; default CLAUDE TEST"}}})",
-     tSave, false},
+     tSave, false, true},
+    {"save_preset",
+     "Save the edit buffer over a stored preset. expect_name must be the name that position holds now (from "
+     "list_presets), or the save is refused; this guards against a stale or wrong position. The old content goes "
+     "to the undo log. name: the new name (default: keep expect_name). Max 16 ASCII characters.",
+     R"({"type":"object","properties":{"position":{"type":"integer","minimum":0,"maximum":127},"expect_name":{"type":"string"},"name":{"type":"string","maxLength":16}},"required":["position","expect_name"]})",
+     tSavePreset, false, true},
+    {"rename_preset", "Rename a stored preset. expect_name = its name now (refused otherwise). Kept in the undo log.",
+     R"({"type":"object","properties":{"position":{"type":"integer","minimum":0,"maximum":127},"expect_name":{"type":"string"},"name":{"type":"string","maxLength":16}},"required":["position","expect_name","name"]})",
+     tRename, false, true},
+    {"copy_preset",
+     "Copy stored preset 'from' over position 'to' (as stored; unsaved edits aren't included). expect_name = the "
+     "name at 'to' now (refused otherwise); its old content goes to the undo log. name: optional new name for the "
+     "copy. If 'to' is the loaded preset, it is reloaded and unsaved edits are lost.",
+     R"({"type":"object","properties":{"from":{"type":"integer","minimum":0,"maximum":127},"to":{"type":"integer","minimum":0,"maximum":127},"expect_name":{"type":"string"},"name":{"type":"string","maxLength":16}},"required":["from","to","expect_name"]})",
+     tCopy, false, true},
+    {"swap_presets",
+     "Swap two stored presets. expect_name_a / expect_name_b = their names now (refused otherwise). Both go to the "
+     "undo log first. The loaded preset is reloaded (unsaved edits are lost).",
+     R"({"type":"object","properties":{"a":{"type":"integer","minimum":0,"maximum":127},"b":{"type":"integer","minimum":0,"maximum":127},"expect_name_a":{"type":"string"},"expect_name_b":{"type":"string"}},"required":["a","b","expect_name_a","expect_name_b"]})",
+     tSwap, false, true},
+    {"list_undo",
+     "The undo log, newest first: every stored-preset and global-setting change the bridge made, with what it "
+     "replaced. seq identifies an entry for undo.",
+     S_NONE, tListUndo, true},
+    {"undo",
+     "Put back what an undo-log entry replaced (seq; default: the newest change not undone yet, so repeated calls "
+     "walk back through the history). The current content is logged first, so an undo can be undone by its seq.",
+     R"({"type":"object","properties":{"seq":{"type":"integer","minimum":1}}})", tUndo, false, true},
+    {"get_globals",
+     "The global settings the bridge can change, with their current values, ranges and units.",
+     S_NONE, tGetGlobals, true},
+    {"set_global",
+     "Change a global setting (id from get_globals; only those are allowed, within their range). The old value goes "
+     "to the undo log. Global settings affect every preset.",
+     R"({"type":"object","properties":{"id":{"type":"integer"},"value":{"type":["number","boolean"]}},"required":["id","value"]})",
+     tSetGlobal, false, true},
 };
 
 String rpcResult(JsonVariantConst id, const std::function<void(JsonObject)> &fill) {
@@ -579,8 +692,10 @@ String handle(const char *body, size_t len) {
       r["serverInfo"]["version"] = __DATE__;
       r["instructions"] =
           "Controls a Line 6 HX Stomp XL through the HX bridge. Read get_preset first. Edits change the edit buffer "
-          "only (selecting another preset discards them); save_to_scratch writes preset 14 'CLAUDE TEST' and "
-          "nothing else. Global settings can't be changed here.";
+          "only (selecting another preset discards them) until saved: save_preset writes over a stored preset "
+          "(name the preset you expect there), save_to_scratch uses position 13 'CLAUDE TEST' for experiments. "
+          "Every stored-preset and global-setting change is kept in the undo log (list_undo, undo). Prefer the "
+          "scratch slot unless the user asked to change a particular preset.";
     });
   }
   if (method == "ping") return rpcResult(id, [](JsonObject) {});
@@ -595,7 +710,7 @@ String handle(const char *body, size_t len) {
         deserializeJson(sd, t.schema);
         o["inputSchema"] = sd;
         o["annotations"]["readOnlyHint"] = t.readOnly;
-        if (!t.readOnly) o["annotations"]["destructiveHint"] = !strcmp(t.name, "save_to_scratch");
+        if (!t.readOnly) o["annotations"]["destructiveHint"] = t.destructive;
       }
     });
   if (method == "tools/call") {

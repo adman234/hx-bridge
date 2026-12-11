@@ -1,0 +1,417 @@
+#include "store.h"
+
+#include <LittleFS.h>
+
+#include <vector>
+
+#include "hxproto.h"
+#include "log.h"
+#include "mp.h"
+#include "state.h"
+
+namespace store {
+
+static const uint32_t MAGIC = 0x32555848;  // "HXU2"
+static const char *DIR = "/undo";
+static uint32_t nextSeq = 1;
+static uint32_t curGroup = 0;
+void beginGroup() { curGroup = nextSeq; }
+void endGroup() { curGroup = 0; }
+static volatile uint16_t doneTx = 0;
+static volatile int doneSt = 0;
+
+void onNotify(int ev, uint16_t tx, int status) {
+  if (ev != 1 && ev != 20) return;
+  doneSt = status;
+  doneTx = tx;
+}
+
+// Waits for the async completion (notification 1 or 20) of the last request.
+static int waitDone(uint32_t ms) {
+  uint16_t tx = hx::lastTx();
+  uint32_t t = millis();
+  while (doneTx != tx) {
+    if (millis() - t > ms) return -1;
+    hx::pump(20);
+  }
+  return doneSt == 0 ? 0 : -10 - doneSt;
+}
+
+// A request that may answer "1 = in progress": waits for its completion then.
+static int requestDone(hx::Channel &ch, uint8_t op, const hx::ArgsFn &args, uint32_t ms) {
+  doneTx = 0;
+  int st = hx::request(ch, op, args, ms);
+  if (st == 1) return waitDone(ms);
+  return st == 0 ? 0 : (st < 0 ? st : -100 - st);
+}
+
+static int section(bool begin) {
+  return hx::request(hx::cfg, begin ? 255 : 254, [](mpack_writer_t *w) {
+    mpack_start_map(w, 0);
+    mpack_finish_map(w);
+  }, 3000);
+}
+
+static void writeName(mpack_writer_t *w, const char *name) {
+  mpack_write_str(w, name, strlen(name) + 1);  // with the trailing NUL, as HX Edit sends it
+}
+
+int read(int pos, uint8_t **blob, size_t *len) {
+  *blob = nullptr;
+  *len = 0;
+  if (pos < 0 || pos >= st::MAX_PRESETS) return -20;
+  if (section(true) < 0) return -21;
+  int st = hx::request(hx::cfg, 4, [pos](mpack_writer_t *w) {
+    mpack_start_map(w, 3);
+    mpack_write_uint(w, 107);
+    mpack_write_uint(w, 0);
+    mpack_write_uint(w, 108);
+    mpack_write_uint(w, pos);
+    mpack_write_uint(w, 101);
+    mpack_write_uint(w, 2);
+    mpack_finish_map(w);
+  }, 6000);
+  if (st == 0) {
+    MpTree t(hx::replyData(), hx::replyLen());
+    mpack_node_t b = mpGet(t.root, 104);
+    mpack_type_t ty = mpType(b);
+    if (ty == mpack_type_str || ty == mpack_type_bin) {
+      size_t n = mpack_node_data_len(b);
+      uint8_t *p = n && n <= MAX_BLOB ? (uint8_t *)malloc(n) : nullptr;
+      if (p) {
+        memcpy(p, mpack_node_data(b), n);
+        *blob = p;
+        *len = n;
+      } else st = -22;
+    } else st = -23;
+  } else if (st > 0) st = -100 - st;
+  section(false);
+  if (st < 0) logf("store: read %d failed (%d)", pos, st);
+  return st;
+}
+
+int write(int pos, const char *name, const uint8_t *blob, size_t len) {
+  if (pos < 0 || pos >= st::MAX_PRESETS || !blob || !len || len > MAX_BLOB) return -20;
+  if (section(true) < 0) return -21;
+  int st = requestDone(hx::cfg, 8, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 7);
+    mpack_write_uint(w, 107);
+    mpack_write_uint(w, 0);
+    mpack_write_uint(w, 108);
+    mpack_write_uint(w, pos);
+    mpack_write_uint(w, 109);
+    writeName(w, name);
+    mpack_write_uint(w, 123);
+    mpack_write_bool(w, false);
+    mpack_write_uint(w, 124);
+    mpack_write_bool(w, false);
+    mpack_write_uint(w, 125);
+    mpack_write_uint(w, 0);
+    mpack_write_uint(w, 110);
+    mpack_write_str(w, (const char *)blob, len);  // str16, as HX Edit sends it
+    mpack_finish_map(w);
+  }, 8000);
+  section(false);
+  logf("store: wrote %u B into %d as \"%s\" -> %d", (unsigned)len, pos, name, st);
+  return st;
+}
+
+int rename(int pos, const char *name) {
+  if (pos < 0 || pos >= st::MAX_PRESETS) return -20;
+  int st = requestDone(hx::cfg, 6, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 3);
+    mpack_write_uint(w, 107);
+    mpack_write_uint(w, 0);
+    mpack_write_uint(w, 108);
+    mpack_write_uint(w, pos);
+    mpack_write_uint(w, 109);
+    writeName(w, name);
+    mpack_finish_map(w);
+  }, 5000);
+  logf("store: renamed %d to \"%s\" -> %d", pos, name, st);
+  return st;
+}
+
+int saveEdit(int pos, const char *name) {
+  if (pos < 0 || pos >= st::MAX_PRESETS) return -20;
+  int st = requestDone(hx::editor, 71, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 3);
+    mpack_write_uint(w, 107);
+    mpack_write_uint(w, 0);
+    mpack_write_uint(w, 108);
+    mpack_write_uint(w, pos);
+    mpack_write_uint(w, 109);
+    writeName(w, name);
+    mpack_finish_map(w);
+  }, 6000);
+  logf("store: saved the edit buffer into %d as \"%s\" -> %d", pos, name, st);
+  return st;
+}
+
+// ---------------------------------------------------------------- undo log
+
+static String pathOf(uint32_t seq) {
+  char p[32];
+  snprintf(p, sizeof p, "%s/%08lu.bin", DIR, (unsigned long)seq);
+  return p;
+}
+
+static void prune() {
+  // Keeps the newest UNDO_KEEP entries, and at least 64 KB free.
+  for (int round = 0; round < UNDO_KEEP + 8; round++) {
+    uint32_t oldest = 0, count = 0;
+    File d = LittleFS.open(DIR);
+    if (!d) return;
+    for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+      uint32_t s = strtoul(f.name(), nullptr, 10);
+      if (s && (!oldest || s < oldest)) oldest = s;
+      count++;
+    }
+    d.close();
+    bool lowSpace = LittleFS.totalBytes() - LittleFS.usedBytes() < 64 * 1024;
+    if (!oldest || (count <= (uint32_t)UNDO_KEEP && !lowSpace) || count <= 1) return;
+    LittleFS.remove(pathOf(oldest));
+  }
+}
+
+void begin() {
+  if (!LittleFS.exists(DIR)) LittleFS.mkdir(DIR);
+  File d = LittleFS.open(DIR);
+  uint32_t mx = 0;
+  if (d) {
+    std::vector<String> stale;
+    for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+      uint32_t m = 0;
+      if (f.read((uint8_t *)&m, 4) != 4 || m != MAGIC) stale.push_back(String(DIR) + "/" + f.name());
+      else mx = max<uint32_t>(mx, strtoul(f.name(), nullptr, 10));
+    }
+    d.close();
+    for (auto &p : stale) LittleFS.remove(p);  // an older entry format
+  }
+  nextSeq = mx + 1;
+  logf("undo log: next entry %lu", (unsigned long)nextSeq);
+}
+
+static bool saveEntry(UndoInfo &u, const uint8_t *blob) {
+  u.seq = nextSeq++;
+  u.group = curGroup ? curGroup : u.seq;
+  u.undone = false;
+  File f = LittleFS.open(pathOf(u.seq), "w");
+  if (!f) return false;
+  bool ok = f.write((const uint8_t *)&MAGIC, 4) == 4 && f.write((const uint8_t *)&u, sizeof u) == sizeof u;
+  if (ok && u.len) ok = f.write(blob, u.len) == u.len;
+  f.close();
+  if (!ok) {
+    LittleFS.remove(pathOf(u.seq));
+    return false;
+  }
+  prune();
+  return true;
+}
+
+static bool loadEntry(uint32_t seq, UndoInfo &u, uint8_t **blob) {
+  File f = LittleFS.open(pathOf(seq), "r");
+  if (!f) return false;
+  uint32_t m = 0;
+  bool ok = f.read((uint8_t *)&m, 4) == 4 && m == MAGIC && f.read((uint8_t *)&u, sizeof u) == sizeof u;
+  if (ok && blob) {
+    *blob = nullptr;
+    if (u.len) {
+      *blob = u.len <= MAX_BLOB ? (uint8_t *)malloc(u.len) : nullptr;
+      ok = *blob && f.read(*blob, u.len) == u.len;
+      if (!ok && *blob) {
+        free(*blob);
+        *blob = nullptr;
+      }
+    }
+  }
+  f.close();
+  return ok;
+}
+
+static void markUndone(uint32_t seq) {
+  File f = LittleFS.open(pathOf(seq), "r+");
+  if (!f) return;
+  UndoInfo u;
+  if (f.seek(4) && f.read((uint8_t *)&u, sizeof u) == sizeof u) {
+    u.undone = true;
+    f.seek(4);
+    f.write((const uint8_t *)&u, sizeof u);
+  }
+  f.close();
+}
+
+bool remember(int pos, const char *curName, const char *what) {
+  uint8_t *blob;
+  size_t len;
+  if (read(pos, &blob, &len) != 0) return false;
+  UndoInfo u = {};
+  u.kind = U_PRESET;
+  u.pos = pos;
+  strlcpy(u.name, curName, sizeof u.name);
+  strlcpy(u.what, what, sizeof u.what);
+  u.len = len;
+  bool ok = saveEntry(u, blob);
+  free(blob);
+  if (ok) logf("undo #%lu: kept position %d \"%s\" (%u B) before: %s", (unsigned long)u.seq, pos, u.name, (unsigned)len, what);
+  else logf("undo: could not keep position %d (LittleFS full?)", pos);
+  return ok;
+}
+
+bool rememberGlobal(uint16_t id, uint8_t vtype, float old, const char *what) {
+  UndoInfo u = {};
+  u.kind = U_GLOBAL;
+  u.id = id;
+  u.vtype = vtype;
+  u.value = old;
+  strlcpy(u.what, what, sizeof u.what);
+  return saveEntry(u, nullptr);
+}
+
+int listUndo(UndoInfo *out, int max) {
+  int n = 0;
+  for (uint32_t s = nextSeq - 1; s >= 1 && n < max; s--) {
+    if (!LittleFS.exists(pathOf(s))) {
+      if (nextSeq - s > (uint32_t)UNDO_KEEP + 16) break;
+      continue;
+    }
+    if (loadEntry(s, out[n], nullptr)) n++;
+  }
+  return n;
+}
+
+static void nameAt(int pos, char *out, size_t cap) {
+  st::lock();
+  strlcpy(out, pos >= 0 && pos < st::S.presetCount ? st::S.presets[pos] : "", cap);
+  st::unlock();
+}
+
+static int undoOne(const UndoInfo &u, const uint8_t *blob, const char *what, char *msg, size_t cap) {
+  int st = -1;
+  if (u.kind == U_PRESET) {
+    char cur[26];
+    nameAt(u.pos, cur, sizeof cur);
+    if (!remember(u.pos, cur, what)) {
+      snprintf(msg, cap, "could not back up position %d first; nothing changed", u.pos);
+      return -1;
+    }
+    st = write(u.pos, u.name, blob, u.len);
+    if (st == 0) snprintf(msg, cap, "preset %d \"%s\"", u.pos + 1, u.name);
+    else snprintf(msg, cap, "writing position %d failed (%d)", u.pos, st);
+  } else if (u.kind == U_GLOBAL) {
+    uint8_t vt;
+    float cur;
+    if (readGlobal(u.id, &vt, &cur) == 0) rememberGlobal(u.id, vt, cur, what);
+    st = writeGlobal(u.id, u.vtype, u.value);
+    if (st == 0) snprintf(msg, cap, "global setting %u = %g", u.id, u.value);
+    else snprintf(msg, cap, "writing global setting %u failed (%d)", u.id, st);
+  }
+  if (st == 0) markUndone(u.seq);
+  return st;
+}
+
+int undo(uint32_t seq, char *msg, size_t cap) {
+  static UndoInfo list[UNDO_KEEP];
+  int n = listUndo(list, UNDO_KEEP);
+  int at = -1;
+  for (int i = 0; i < n && at < 0; i++) {
+    if (seq ? list[i].seq == seq : (!list[i].undone && strncmp(list[i].what, "undo #", 6) != 0)) at = i;
+  }
+  // (with no seq: the newest change not undone; entries made by an undo are skipped, so
+  // repeated undos walk back through the history instead of redoing)
+  if (at < 0) {
+    if (seq) snprintf(msg, cap, "undo entry #%lu not found", (unsigned long)seq);
+    else snprintf(msg, cap, "nothing to undo");
+    return -1;
+  }
+  uint32_t group = list[at].group;
+  char what[40];
+  snprintf(what, sizeof what, "undo #%lu", (unsigned long)list[at].seq);
+  int len = snprintf(msg, cap, "put back");
+  int st = 0, done = 0;
+  beginGroup();
+  for (int i = n - 1; i >= 0; i--) {  // oldest first
+    if (list[i].group != group || list[i].undone) continue;
+    UndoInfo u;
+    uint8_t *blob = nullptr;
+    char part[90];
+    if (!loadEntry(list[i].seq, u, &blob)) {
+      snprintf(part, sizeof part, "entry #%lu unreadable", (unsigned long)list[i].seq);
+      st = -1;
+    } else {
+      int r = undoOne(u, blob, what, part, sizeof part);
+      if (r != 0) st = r;
+      else done++;
+    }
+    free(blob);
+    if (len < (int)cap) len += snprintf(msg + len, cap - len, "%s %s", done + (st != 0) > 1 ? ";" : "", part);
+  }
+  endGroup();
+  if (len < (int)cap) snprintf(msg + len, cap - len, " (undo #%lu)", (unsigned long)list[at].seq);
+  return done ? (st == 0 ? 0 : -2) : (st ? st : -1);
+}
+
+// ---------------------------------------------------------------- global settings
+
+// Global EQ ids follow op 76's value order (190 low freq ... 200 high cut); checked against op 76.
+static const GlobalDef DEFS[] = {
+    {16, "Tempo", 1, 30, 240, "BPM"},
+    {190, "Global EQ Low Freq", 1, 20, 20000, "Hz"},
+    {191, "Global EQ Low Q", 1, 0.1f, 10, ""},
+    {192, "Global EQ Low Gain", 1, -12, 12, "dB"},
+    {193, "Global EQ Mid Freq", 1, 20, 20000, "Hz"},
+    {194, "Global EQ Mid Q", 1, 0.1f, 10, ""},
+    {195, "Global EQ Mid Gain", 1, -12, 12, "dB"},
+    {196, "Global EQ High Freq", 1, 20, 20000, "Hz"},
+    {197, "Global EQ High Q", 1, 0.1f, 10, ""},
+    {198, "Global EQ High Gain", 1, -12, 12, "dB"},
+    {199, "Global EQ Low Cut", 1, 19.9f, 20100, "Hz"},
+    {200, "Global EQ High Cut", 1, 19.9f, 20100, "Hz"},
+    {203, "Global EQ On", 2, 0, 1, ""},  // = op 76 key 63 (checked by toggling it)
+};
+const GlobalDef *globalDef(uint16_t id) {
+  for (auto &d : DEFS)
+    if (d.id == id) return &d;
+  return nullptr;
+}
+const GlobalDef *globalDefs(int *n) {
+  *n = sizeof DEFS / sizeof DEFS[0];
+  return DEFS;
+}
+
+int readGlobal(uint16_t id, uint8_t *vtype, float *value) {
+  int st = hx::request(hx::editor, 24, [id](mpack_writer_t *w) {
+    mpack_start_map(w, 1);
+    mpack_write_uint(w, 118);
+    mpack_write_uint(w, id);
+    mpack_finish_map(w);
+  }, 3000);
+  if (st != 0) return st < 0 ? st : -100 - st;
+  MpTree t(hx::replyData(), hx::replyLen());
+  mpack_node_t v = mpGet(mpGet(t.root, 104), 119);
+  switch (mpType(v)) {
+    case mpack_type_bool: *vtype = 2; *value = mpack_node_bool(v); break;
+    case mpack_type_float: case mpack_type_double: *vtype = 1; *value = mpFloat(v); break;
+    case mpack_type_int: case mpack_type_uint: *vtype = 0; *value = mpInt(v); break;
+    default: *vtype = 3; *value = 0; break;  // nil or something else: not writable
+  }
+  return 0;
+}
+
+int writeGlobal(uint16_t id, uint8_t vtype, float value) {
+  if (vtype > 2) return -20;
+  int st = hx::request(hx::editor, 25, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 2);
+    mpack_write_uint(w, 118);
+    mpack_write_uint(w, id);
+    mpack_write_uint(w, 119);
+    if (vtype == 2) mpack_write_bool(w, value != 0);
+    else if (vtype == 1) mpack_write_float(w, value);
+    else mpack_write_int(w, lroundf(value));
+    mpack_finish_map(w);
+  }, 3000);
+  logf("store: global %u = %g -> %d", id, value, st);
+  return st == 0 ? 0 : (st < 0 ? st : -100 - st);
+}
+
+}  // namespace store

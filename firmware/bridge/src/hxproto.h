@@ -77,5 +77,6 @@ extern Tune tune;
 int request(Channel &c, uint8_t op, const ArgsFn &args = nullptr, uint32_t timeoutMs = 3000);
 const uint8_t *replyData();
 size_t replyLen();
+uint16_t lastTx();  // the tx of the last request sent (async completions carry it)
 
 }  // namespace hx

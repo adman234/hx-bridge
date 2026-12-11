@@ -1,7 +1,7 @@
 #pragma once
 // The protocol task: keeps the Stomp connected, mirrors its state and runs commands from the
-// web page. Only the edit buffer is touched (preset/snapshot select, block on/off, params);
-// nothing here writes stored presets.
+// web page and MCP. Writes to stored presets and global settings go through store.h, which
+// keeps what they replace in the undo log first.
 #include <Arduino.h>
 
 // C_DEBUG: a = channel (0 cfg, 1 editor, 2 notify), b = 0 reopen now, 1 stop its keepalives,
@@ -12,11 +12,20 @@ enum CmdKind : uint8_t {
   C_MODEL,  // a = slot, b = model id
   C_DEL,    // a = slot
   C_MOVE,   // a = from slot, b = to slot (an occupied target swaps the two blocks)
-  C_SAVE,   // save the edit buffer to setlist 0 position 13 under saveName; no other slot, ever
+  // Stored presets (setlist 0). Every one checks that the target still holds the preset the
+  // caller saw (expect = its name now) and keeps the old content in the undo log first.
+  C_PSAVE,    // a = position: save the edit buffer there as name
+  C_PRENAME,  // a = position, name = the new name
+  C_PCOPY,    // a = from, b = to, name = new name (empty: the source's); expect = name at "to"
+  C_PSWAP,    // a, b; expect = name at a, name = name at b
+  C_PREAD,    // a = position: blob into xferBlob (for PC backups)
+  C_PWRITE,   // a = position, name, expect: write xferBlob there (restore from a PC backup)
+  C_UNDO,     // v = undo entry (0 = the newest one not undone)
+  C_GSET,     // a = global setting id (must be in store's table), v = value
+  C_GREAD,    // a = global setting id: result msg "id vtype value"
 };
-// Stored presets the bridge may write: only this one ("CLAUDE TEST").
-static const int SAVE_SETLIST = 0, SAVE_POS = 13;
-extern char saveName[17];
+// The scratch slot for experiments ("CLAUDE TEST").
+static const int SCRATCH_POS = 13;
 // Debug: bytes for C_RAW (a = length); set by the web handler before queueing the command.
 extern uint8_t rawBuf[64];
 // Dev: C_ECHOBLOB reads the edit buffer (op 22) and writes it back unchanged (op 21): a test
@@ -36,10 +45,22 @@ struct Cmd {
   int16_t a = 0, b = 0;  // select: a = position; snap: a = n; toggle: a = slot, b = on; param: a = slot, b = index
   float v = 0;
   uint16_t id = 0;  // nonzero: the result is kept for bridgeWait()
+  char name[17] = "";
+  char expect[17] = "";
 };
+// C_PREAD / C_PWRITE: one blob at a time (malloc'd; whoever takes it frees it).
+extern uint8_t *xferBlob;
+extern size_t xferLen;
+// Preset names: printable ASCII, at most 16 characters (the Stomp's limit). Returns false if
+// nothing usable is left.
+bool cleanName(const char *in, char *out, size_t cap);
 uint16_t bridgeNextId();
 // Waits for the result of the command with this id: false on timeout. status < 0 = failed.
 bool bridgeWait(uint16_t id, uint32_t timeoutMs, int &status, String &msg);
+
+// Queues c and waits for its result (for HTTP/MCP handlers; keeps the watchdog fed). false =
+// queue full or no answer in time (msg says which).
+bool bridgeRun(Cmd c, uint32_t timeoutMs, int &status, String &msg);
 
 void bridgeBegin();
 bool bridgeCommand(const Cmd &c);

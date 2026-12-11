@@ -68,11 +68,14 @@ h2{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)
 .sheet .box{position:absolute;left:0;right:0;bottom:0;max-height:86vh;background:var(--panel);border-radius:18px 18px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
 .sheet .hd{display:flex;align-items:center;gap:10px;padding:14px 14px 10px}
 .sheet .hd b{flex:1;font-size:17px}
-.sheet input[type=search],.sheet input[type=text],.sheet input[type=password]{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font:inherit}
+.sheet select,.sheet input[type=search],.sheet input[type=text],.sheet input[type=password]{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font:inherit}
 .list{overflow-y:auto;padding:0 8px 12px}
 .list button{display:flex;width:100%;gap:12px;padding:12px 8px;border-radius:10px;text-align:left;align-items:center}
 .list button .n{color:var(--dim);font-variant-numeric:tabular-nums;width:30px;text-align:right;font-size:13px}
 .list button.cur{background:#173149}
+.hint{margin:0 14px 10px;padding:9px 12px;border-radius:10px;background:#3a2f12;color:#f5d27a;font-size:13px}
+.urow{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}.urow span{flex:1}.urow.done span{color:var(--dim);text-decoration:line-through}
+.grow{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}.grow span{flex:1}.grow b{font-variant-numeric:tabular-nums}
 .list button:active{background:var(--panel2)}
 .set{overflow-y:auto;padding:0 14px 16px;display:flex;flex-direction:column;gap:14px}
 .set section{background:var(--panel2);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
@@ -105,8 +108,14 @@ a{color:var(--acc)}
 <div class="card"><div class="chd"><h2>Signal chain</h2><button class="mini" id="saveBtn" hidden>Save</button><button class="mini" id="editBtn">Edit</button></div><div id="chain"></div></div>
 <div class="card" id="editor"></div>
 </main>
-<div class="sheet" id="listSheet"><div class="box"><div class="hd"><b>Presets</b><button class="iconbtn" data-close>✕</button></div>
+<div class="sheet" id="listSheet"><div class="box"><div class="hd"><b>Presets</b><button class="mini" id="manageBtn">Manage</button><button class="iconbtn" data-close>✕</button></div>
+<div class="hint" id="pickHint" hidden></div>
 <div style="padding:0 14px 10px"><input type="search" id="filter" placeholder="Search presets"></div><div class="list" id="plist"></div></div></div>
+<div class="sheet" id="actSheet"><div class="box"><div class="hd"><b id="aTitle"></b><button class="iconbtn" data-close>✕</button></div>
+<div class="set"><button class="btn sec" id="aRename">Rename</button><button class="btn sec" id="aCopy">Copy over another preset…</button><button class="btn sec" id="aSwap">Swap with another preset…</button></div></div></div>
+<div class="sheet" id="saveSheet"><div class="box"><div class="hd"><b>Save</b><button class="iconbtn" data-close>✕</button></div>
+<div class="set"><section><h3>Name</h3><input type="text" id="sName" maxlength="16" autocomplete="off"></section>
+<section><h3>Save into</h3><select id="sTo"></select><p id="sNote"></p></section><button class="btn" id="sGo">Save</button></div></div></div>
 <div class="sheet" id="modelSheet"><div class="box"><div class="hd"><b id="mTitle">Add block</b><button class="iconbtn" data-close>✕</button></div>
 <div style="padding:0 14px 10px"><input type="search" id="mfilter" placeholder="Search models"></div><div class="list" id="mlist"></div></div></div>
 <div class="sheet" id="setSheet"><div class="box"><div class="hd"><b>Settings</b><button class="iconbtn" data-close>✕</button></div>
@@ -114,6 +123,8 @@ a{color:var(--acc)}
 <section><h3>Connection</h3><p id="connInfo"></p><button class="btn sec" id="refresh">Re-read presets</button></section>
 <section><h3>Home Wi-Fi</h3><p id="wifiInfo"></p>
 <form method="post" action="/wifi" style="display:flex;flex-direction:column;gap:8px"><input type="text" name="ssid" placeholder="Wi-Fi name" autocomplete="off"><input type="password" name="pass" placeholder="Password"><button class="btn">Save and restart</button></form></section>
+<section><h3>Undo history</h3><p>Every preset and global change made from here or by Claude. Undo puts back what it replaced.</p><button class="btn sec" id="undoBtn">Undo the last change</button><div id="undoList"></div></section>
+<section><h3>Global EQ and tempo</h3><p>These affect every preset. Changes go in the undo history.</p><div id="globList"></div></section>
 <section><h3>Model names</h3><p id="catInfo"></p></section>
 <section><h3>Firmware</h3><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
 </div></div></div>
@@ -124,7 +135,7 @@ let ws,cat=null,ctl=null,status={},presets=[],P=null,sel=null,focus=null,drag=nu
 const COL={amp:'#e5484d',preamp:'#e5484d',cab:'#b5651d',cabmicirs:'#b5651d',cabmicirswithpan:'#b5651d',distortion:'#f76b15',compressor:'#ffc53d',gate:'#ffc53d',eq:'#a1a7b3',modulation:'#3e9bff',delay:'#30c26a',reverb:'#ff9f40',
 'pitch-synth':'#a78bfa',filter:'#c084fc',wah:'#ec4899',volumepan:'#22c5c5',sendreturn:'#94a3b8',fixed:'#94a3b8',io:'#94a3b8'};
 const CATN={cabmicirs:'cab + IR',cabmicirswithpan:'dual cab','pitch-synth':'pitch / synth',volumepan:'volume / pan',sendreturn:'send / return',compressor:'dynamics'};
-function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),1800)}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),t.length>40?4000:1800)}
 function send(o){if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
 function model(m){const c=cat&&cat[m];return c?{n:c.n,c:c.c,np:c.np,p:c.p}:{n:'Model '+m,c:'',p:null}}
 // A block saved by older firmware can have fewer plain params than the catalog (new params
@@ -166,7 +177,7 @@ function connect(){ws=new WebSocket(`ws://${location.host}/ws`);
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(_){return}on(m)};
  ws.onclose=()=>{status={};renderStatus();setTimeout(connect,1500)};ws.onopen=()=>renderStatus()}
 function on(m){switch(m.t){
- case'result':if(!m.ok)toast(m.msg);else if(/^saved/.test(m.msg))toast('Saved to CLAUDE TEST');break;
+ case'result':if(!m.ok||/^(saved|renamed|copied|swapped|put back|wrote)|->/.test(m.msg))toast(m.msg);if($('setSheet').classList.contains('open')){loadUndo();if(/->|global/.test(m.msg))loadGlobals()}break;
  case'status':status=m;renderStatus();break;
  case'presets':presets=m.names||[];renderList();renderPreset();break;
  case'preset':{const same=P&&P.pos==m.pos&&P.name==m.name;P=m;if(!same||!P.blocks.some(b=>b.s==sel))sel=P.blocks.length?(blk(focus)||P.blocks.find(b=>b.on)||P.blocks[0]).s:null;renderAll();break}
@@ -205,7 +216,7 @@ function renderEditChain(e){for(const[lbl,a]of[['Path A',1],['Path B',11]]){cons
    const t=document.createElement('button');t.className='blk add';t.textContent='+';t.setAttribute('aria-label','Add a block in slot '+s);const full=P.blocks.length>=8;if(full)t.style.opacity=.35;
    t.onclick=()=>full?toast('8 blocks is the most the Stomp holds. Delete one first.'):pickModel(s,false);row.appendChild(t)}
   e.appendChild(row)}}
-function renderChain(){const e=$('chain');e.innerHTML='';$('editBtn').classList.toggle('on',edit);$('editBtn').textContent=edit?'Done':'Edit';$('saveBtn').hidden=!edit||!P||!P.have;
+function renderChain(){const e=$('chain');e.innerHTML='';$('editBtn').classList.toggle('on',edit);$('editBtn').textContent=edit?'Done':'Edit';$('saveBtn').hidden=!P||!P.have;
  if(!P||!P.have){e.innerHTML='<div class="empty">Waiting for the Stomp…</div>';return}
  if(edit){renderEditChain(e);const s=e.querySelector('.blk.sel');if(s)s.scrollIntoView({block:'nearest',inline:'nearest'});return}
  if(!P.blocks.length){e.innerHTML='<div class="empty">This preset has no blocks.</div>';return}
@@ -258,7 +269,46 @@ function knobDrag(w,b,k,m){const svg=w.querySelector('svg');let y0,v0,last=0,tim
 function renderList(){const f=$('filter').value.toLowerCase(),e=$('plist');e.innerHTML='';
  presets.forEach((n,i)=>{if(f&&!n.toLowerCase().includes(f))return;const b=document.createElement('button');b.className=P&&P.pos==i?'cur':'';
   b.innerHTML='<span class="n">'+(i+1)+'</span><span></span>';b.lastChild.textContent=n||'(empty)';
-  b.onclick=()=>{select(i);closeSheets()};e.appendChild(b)})}
+  b.onclick=()=>pickPreset(i);e.appendChild(b)})}
+// Stored presets: Manage -> tap a preset -> rename / copy over / swap. Every write sends the
+// name this page shows for the target ("expect"); the bridge refuses if the slot holds
+// something else, and keeps what it replaces in the undo history.
+let manage=false,pmode=null,actPos=-1;const Q=s=>'“'+s+'”';
+function renderPick(){const h=$('pickHint');$('manageBtn').classList.toggle('on',manage||!!pmode);
+ if(pmode){h.hidden=false;h.textContent=(pmode.act=='copy'?'Copy ':'Swap ')+(pmode.from+1)+' '+Q(presets[pmode.from])+(pmode.act=='copy'?' over which preset?':' with which preset?')}
+ else if(manage){h.hidden=false;h.textContent='Tap a preset to rename, copy or swap it.'}else h.hidden=true}
+function pickPreset(i){
+ if(pmode){const a=pmode;pmode=null;manage=false;renderPick();if(i==a.from)return;
+  if(a.act=='copy'){if(confirm('Copy '+(a.from+1)+' '+Q(presets[a.from])+' over '+(i+1)+' '+Q(presets[i])+'?\n\n'+Q(presets[i])+' is replaced. You can undo this in Settings.'))send({t:'pcopy',pos:a.from,to:i,expect:presets[i]})}
+  else if(confirm('Swap '+(a.from+1)+' '+Q(presets[a.from])+' and '+(i+1)+' '+Q(presets[i])+'?'))send({t:'pswap',pos:a.from,to:i,expect:presets[a.from],name:presets[i]});
+  closeSheets();return}
+ if(manage){$('aTitle').textContent=(i+1)+' '+presets[i];actPos=i;$('actSheet').classList.add('open');return}
+ select(i);closeSheets()}
+$('manageBtn').onclick=()=>{if(pmode)pmode=null;else manage=!manage;renderPick()};
+$('aRename').onclick=()=>{const i=actPos,o=presets[i];const n=prompt('New name for '+(i+1)+' '+Q(o)+' (up to 16 characters)',o);closeSheets();manage=false;renderPick();
+ if(n&&n.trim()&&n.trim()!=o)send({t:'prename',pos:i,name:n.trim().slice(0,16),expect:o})};
+$('aCopy').onclick=()=>{pmode={act:'copy',from:actPos};$('actSheet').classList.remove('open');renderPick();renderList()};
+$('aSwap').onclick=()=>{pmode={act:'swap',from:actPos};$('actSheet').classList.remove('open');renderPick();renderList()};
+function openSave(){if(!P||!P.have)return;$('sName').value=P.name||'';const s=$('sTo');s.innerHTML='';
+ presets.forEach((n,i)=>{const o=document.createElement('option');o.value=i;o.textContent=(i+1)+'  '+n+(i==P.pos?'  (loaded)':'');s.appendChild(o)});s.value=P.pos;noteSave();$('saveSheet').classList.add('open')}
+function noteSave(){const i=+$('sTo').value;$('sNote').textContent='Replaces '+(i+1)+' '+Q(presets[i])+'. You can undo this in Settings.'}
+$('sTo').onchange=noteSave;
+$('sGo').onclick=()=>{const i=+$('sTo').value,n=$('sName').value.trim().slice(0,16)||presets[i];
+ if(i!=P.pos&&!confirm('Save into '+(i+1)+' '+Q(presets[i])+'? That preset is replaced.'))return;send({t:'psave',pos:i,name:n,expect:presets[i]});closeSheets()};
+function loadUndo(){fetch('/api/undo').then(r=>r.json()).then(j=>{const e=$('undoList');e.innerHTML='';const l=j.list||[];
+ if(!l.length){e.innerHTML='<p>Nothing yet.</p>';return}
+ l.slice(0,15).forEach(u=>{const r=document.createElement('div');r.className='urow'+(u.undone?' done':'');const t=document.createElement('span');
+  t.textContent='#'+u.seq+'  '+(u.kind=='preset'?'Preset '+(u.pos+1)+' '+Q(u.name):'Global '+u.id+' was '+u.old)+' — '+u.what;r.appendChild(t);
+  if(!u.undone){const b=document.createElement('button');b.className='mini';b.textContent='Put back';b.onclick=()=>{if(confirm('Put back what #'+u.seq+' replaced?'))send({t:'undo',seq:u.seq})};r.appendChild(b)}
+  e.appendChild(r)})}).catch(()=>{})}
+$('undoBtn').onclick=()=>{if(confirm('Undo the last change?'))send({t:'undo',seq:0})};
+function loadGlobals(){const e=$('globList');e.innerHTML='<p>Reading…</p>';fetch('/api/globals').then(r=>r.json()).then(j=>{e.innerHTML='';
+ (j.globals||[]).forEach(g=>{const r=document.createElement('div');r.className='grow';const t=document.createElement('span');t.textContent=g.name;const v=document.createElement('b');
+  const bool=g.max==1&&g.min==0&&!g.unit;const off=/Cut$/.test(g.name)&&(g.value<=19.95||g.value>=20050);v.textContent=g.value==null?'?':bool?(g.value?'On':'Off'):off?'Off':(+g.value.toFixed(2))+(g.unit?' '+g.unit:'');
+  const b=document.createElement('button');b.className='mini';b.textContent=bool?(g.value?'Turn off':'Turn on'):'Change';
+  b.onclick=()=>{if(bool)return send({t:'gset',id:g.id,v:!g.value});const n=prompt(g.name+' ('+g.min+' to '+g.max+(g.unit?' '+g.unit:'')+')',g.value);if(n==null||n.trim()=='')return;const x=parseFloat(n);
+   if(isNaN(x)||x<g.min||x>g.max)return toast('Use a number from '+g.min+' to '+g.max);send({t:'gset',id:g.id,v:x})};
+  r.append(t,v,b);e.appendChild(r)})}).catch(()=>{e.innerHTML='<p>Could not read them.</p>'})}
 function select(i){if(!presets.length&&!P)return;const n=presets.length||128;i=(i+n)%n;send({t:'select',pos:i});if(P){P.loading=true;P.pos=i;renderPreset()}}
 function loadCat(){if(loadCat.busy)return;loadCat.busy=1;fetch('/catalog.json').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.m){cat=j.m;ctl=j.d||null;renderAll();renderStatus()}}).catch(()=>{}).finally(()=>loadCat.busy=0)}
 const NOADD={io:1,fixed:1,cabmicirswithpan:1};let pick=null;
@@ -272,12 +322,12 @@ function renderModels(){const f=$('mfilter').value.toLowerCase(),e=$('mlist');e.
  if(!n)e.innerHTML='<div class="empty">No models match.</div>'}
 let edit=false;
 $('editBtn').onclick=()=>{edit=!edit;renderChain();renderEditor()};
-$('saveBtn').onclick=()=>{const t=presets[13]||'CLAUDE TEST';if(confirm('Save this sound into preset 14 \u201c'+t+'\u201d? That preset is replaced; no other preset is touched.'))send({t:'save',name:t})};
+$('saveBtn').onclick=openSave;
 $('mfilter').oninput=renderModels;
 function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'))}
-$('openList').onclick=()=>{renderList();$('listSheet').classList.add('open');const c=$('plist').querySelector('.cur');if(c)c.scrollIntoView({block:'center'})};
+$('openList').onclick=()=>{manage=false;pmode=null;renderPick();renderList();$('listSheet').classList.add('open');const c=$('plist').querySelector('.cur');if(c)c.scrollIntoView({block:'center'})};
 $('prev').onclick=()=>P&&select(P.pos-1);$('next').onclick=()=>P&&select(P.pos+1);
-$('setBtn').onclick=()=>{renderStatus();$('setSheet').classList.add('open')};
+$('setBtn').onclick=()=>{renderStatus();$('setSheet').classList.add('open');loadUndo();loadGlobals()};
 $('filter').oninput=renderList;$('refresh').onclick=()=>{send({t:'refresh'});toast('Re-reading…')};
 document.querySelectorAll('.sheet').forEach(s=>s.onclick=e=>{if(e.target==s||e.target.hasAttribute('data-close'))closeSheets()});
 $('fwBtn').onclick=async()=>{const f=$('fw').files[0];if(!f)return toast('Choose a .bin file first');const fd=new FormData();fd.append('firmware',f);toast('Uploading…');

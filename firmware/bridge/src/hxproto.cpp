@@ -5,7 +5,7 @@
 
 namespace hx {
 
-Channel cfg{"cfg", 0x1001, 0x03EF, 2, 8192};
+Channel cfg{"cfg", 0x1001, 0x03EF, 2, 16384};  // stored preset blobs come back here
 Channel editor{"editor", 0x1080, 0x03ED, 6, 16384};
 Channel notify{"notify", 0x1002, 0x03F0, 4, 4096};
 static Channel *const ALL[] = {&cfg, &editor, &notify};
@@ -21,6 +21,8 @@ static bool openDone = false;
 static uint16_t nextTx = 2000;
 
 const uint8_t *replyData() { return replyBuf; }
+static uint16_t lastTxSent = 0;
+uint16_t lastTx() { return lastTxSent; }
 size_t replyLen() { return replyN; }
 
 }  // namespace hx
@@ -348,6 +350,7 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   body[2] = c.res;
   body[3] = 0x00;
   uint16_t tx = nextTx++;
+  lastTxSent = tx;
   if (nextTx > 60000) nextTx = 2000;
   mpack_writer_t w;
   mpack_writer_init(&w, (char *)body + 8, sizeof txBuf - 8);

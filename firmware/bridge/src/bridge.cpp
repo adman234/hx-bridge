@@ -1,11 +1,13 @@
 #include "bridge.h"
 
 #include <ArduinoJson.h>
+#include <esp_task_wdt.h>
 
 #include "hxproto.h"
 #include "log.h"
 #include "crumb.h"
 #include "models.h"
+#include "store.h"
 #include "state.h"
 #include "usbhost.h"
 #include "web.h"
@@ -35,7 +37,6 @@ int reqStatus = 0;
 uint8_t reqReply[6144];
 size_t reqReplyLen = 0;
 uint16_t reqPad = 0;
-char saveName[17] = "CLAUDE TEST";
 static volatile uint16_t lastId = 0, idSeq = 0;
 static int lastStatus = 0;
 static char lastMsg[120] = "";
@@ -76,6 +77,23 @@ bool bridgeWait(uint16_t id, uint32_t timeoutMs, int &status, String &msg) {
     if (timeoutMs) delay(10);
   } while (millis() - t < timeoutMs);
   return false;
+}
+bool bridgeRun(Cmd c, uint32_t timeoutMs, int &status, String &msg) {
+  c.id = bridgeNextId();
+  if (!bridgeCommand(c)) {
+    msg = "The bridge is busy; try again.";
+    return false;
+  }
+  uint32_t t = millis();
+  while (!bridgeWait(c.id, 0, status, msg)) {
+    if (millis() - t > timeoutMs) {
+      msg = "No answer from the bridge in time.";
+      return false;
+    }
+    esp_task_wdt_reset();
+    delay(10);
+  }
+  return true;
 }
 static bool editSlot(int s) { return (s >= 1 && s <= 8) || (s >= 11 && s <= 18); }
 static bool occupied(int s) {
@@ -308,6 +326,7 @@ static void onNotify(int ev, mpack_node_t p, mpack_node_t whole) {
     mpToText(whole, s, 240);
     logf("notify %d: %s", ev, s.c_str());
   }
+  if (ev == 1 || ev == 20) store::onNotify(ev, mpInt(mpGet(p, 102), 0), mpInt(mpGet(p, 103), 0));
   switch (ev) {
     case 8:  // preset change starting
       lock();
@@ -460,6 +479,151 @@ static void flushParams(bool force) {
       d["v"] = v;
     }));
     lastParamSend = millis();
+  }
+}
+
+// ---------------------------------------------------------------- stored presets
+
+bool cleanName(const char *in, char *out, size_t cap) {
+  size_t n = 0;
+  for (const char *p = in; *p && n + 1 < cap && n < 16; p++)
+    if (*p >= 32 && *p < 127) out[n++] = *p;
+  while (n && out[n - 1] == ' ') n--;
+  out[n] = 0;
+  return n > 0;
+}
+
+static void nameAt(int pos, char *out, size_t cap) {
+  lock();
+  strlcpy(out, pos >= 0 && pos < S.presetCount ? S.presets[pos] : "", cap);
+  unlock();
+}
+
+// After a stored preset changed: refresh the list now, so the next command checks against it.
+// (When the loaded preset's slot is written, the Stomp reloads it by itself.)
+static void afterWrite() {
+  readPresetList();
+  scheduleCurrent(300);
+}
+
+static bool checkTarget(const Cmd &c, int pos, const char *expect) {
+  char cur[26];
+  if (pos < 0 || pos >= MAX_PRESETS) { finish(c, -1, "position %d is out of range (0-%d)", pos, MAX_PRESETS - 1); return false; }
+  nameAt(pos, cur, sizeof cur);
+  if (!*expect) { finish(c, -1, "refused: say which preset you expect at position %d (it holds \"%s\")", pos, cur); return false; }
+  if (strcmp(cur, expect) != 0) { finish(c, -1, "refused: position %d holds \"%s\", not \"%s\"; nothing changed", pos, cur, expect); return false; }
+  return true;
+}
+
+uint8_t *xferBlob = nullptr;
+size_t xferLen = 0;
+
+static void runPresetCmd(const Cmd &c) {
+  char what[40], nm[17], from[26];
+  int pos = c.a;
+  switch (c.kind) {
+    case C_PSAVE: {
+      if (!checkTarget(c, pos, c.expect)) return;
+      if (!cleanName(c.name, nm, sizeof nm)) strlcpy(nm, c.expect, sizeof nm);
+      snprintf(what, sizeof what, "save over (as %s)", nm);
+      if (!store::remember(pos, c.expect, what)) { finish(c, -1, "could not back up position %d first; nothing changed", pos); return; }
+      int st = store::saveEdit(pos, nm);
+      afterWrite();
+      if (st == 0) finish(c, 0, "saved the edit buffer to preset %d as \"%s\" (it held \"%s\"; undo keeps it)", pos + 1, nm, c.expect);
+      else finish(c, -1, "save to position %d failed (%d)", pos, st);
+      return;
+    }
+    case C_PRENAME: {
+      if (!checkTarget(c, pos, c.expect)) return;
+      if (!cleanName(c.name, nm, sizeof nm)) { finish(c, -1, "rename: the new name is empty"); return; }
+      snprintf(what, sizeof what, "rename to %s", nm);
+      if (!store::remember(pos, c.expect, what)) { finish(c, -1, "could not back up position %d first; nothing changed", pos); return; }
+      int st = store::rename(pos, nm);
+      afterWrite();
+      if (st == 0) finish(c, 0, "renamed preset %d \"%s\" to \"%s\"", pos + 1, c.expect, nm);
+      else finish(c, -1, "rename failed (%d)", st);
+      return;
+    }
+    case C_PCOPY: {
+      int to = c.b;
+      if (pos < 0 || pos >= MAX_PRESETS || pos == to) { finish(c, -1, "copy: bad source position %d", pos); return; }
+      if (!checkTarget(c, to, c.expect)) return;
+      nameAt(pos, from, sizeof from);
+      if (!cleanName(c.name, nm, sizeof nm)) strlcpy(nm, from, sizeof nm);
+      uint8_t *blob;
+      size_t len;
+      if (store::read(pos, &blob, &len) != 0) { finish(c, -1, "copy: could not read position %d; nothing changed", pos); return; }
+      snprintf(what, sizeof what, "copy of %d over it", pos + 1);
+      if (!store::remember(to, c.expect, what)) { free(blob); finish(c, -1, "could not back up position %d first; nothing changed", to); return; }
+      int st = store::write(to, nm, blob, len);
+      free(blob);
+      afterWrite();
+      if (st == 0) finish(c, 0, "copied preset %d \"%s\" over preset %d \"%s\" as \"%s\"", pos + 1, from, to + 1, c.expect, nm);
+      else finish(c, -1, "copy: writing position %d failed (%d)", to, st);
+      return;
+    }
+    case C_PSWAP: {
+      int b = c.b;
+      if (pos == b) { finish(c, -1, "swap: same position"); return; }
+      if (!checkTarget(c, pos, c.expect) || !checkTarget(c, b, c.name)) return;
+      uint8_t *ba, *bb;
+      size_t la, lb;
+      if (store::read(pos, &ba, &la) != 0) { finish(c, -1, "swap: could not read position %d; nothing changed", pos); return; }
+      if (store::read(b, &bb, &lb) != 0) { free(ba); finish(c, -1, "swap: could not read position %d; nothing changed", b); return; }
+      snprintf(what, sizeof what, "swap with %d", b + 1);
+      store::beginGroup();
+      bool ok = store::remember(pos, c.expect, what);
+      snprintf(what, sizeof what, "swap with %d", pos + 1);
+      ok = ok && store::remember(b, c.name, what);
+      store::endGroup();
+      int st = -1;
+      if (!ok) finish(c, -1, "swap: could not back up both slots first; nothing changed");
+      else {
+        st = store::write(pos, c.name, bb, lb);
+        if (st == 0) st = store::write(b, c.expect, ba, la);
+        afterWrite();
+        if (st == 0) finish(c, 0, "swapped preset %d \"%s\" and preset %d \"%s\"", pos + 1, c.expect, b + 1, c.name);
+        else finish(c, -1, "swap failed part way (%d); both slots are in the undo log", st);
+      }
+      free(ba);
+      free(bb);
+      return;
+    }
+    case C_PREAD: {
+      uint8_t *blob;
+      size_t len;
+      int st = store::read(pos, &blob, &len);
+      if (st != 0) { finish(c, -1, "read of position %d failed (%d)", pos, st); return; }
+      lock();
+      free(xferBlob);
+      xferBlob = blob;
+      xferLen = len;
+      unlock();
+      finish(c, 0, "%u", (unsigned)len);
+      return;
+    }
+    case C_PWRITE: {
+      lock();
+      uint8_t *blob = xferBlob;
+      size_t len = xferLen;
+      xferBlob = nullptr;
+      xferLen = 0;
+      unlock();
+      if (!blob) { finish(c, -1, "write: no blob"); return; }
+      if (!checkTarget(c, pos, c.expect)) { free(blob); return; }
+      if (!cleanName(c.name, nm, sizeof nm)) strlcpy(nm, c.expect, sizeof nm);
+      if (len < 16 || memcmp(blob + 1, "l6-helix", 8) != 0) { free(blob); finish(c, -1, "write: that isn't a preset blob"); return; }
+      snprintf(what, sizeof what, "restore from file");
+      if (!store::remember(pos, c.expect, what)) { free(blob); finish(c, -1, "could not back up position %d first; nothing changed", pos); return; }
+      int st = store::write(pos, nm, blob, len);
+      free(blob);
+      afterWrite();
+      if (st == 0) finish(c, 0, "wrote %u B into preset %d as \"%s\" (it held \"%s\"; undo keeps it)", (unsigned)len, pos + 1, nm, c.expect);
+      else finish(c, -1, "write to position %d failed (%d)", pos, st);
+      return;
+    }
+    default:
+      return;
   }
 }
 
@@ -642,25 +806,46 @@ static void runCommand(const Cmd &c) {
       else finish(c, -1, "move: device refused (%d)", st);
       break;
     }
-    case C_SAVE: {
-      char name[17];
-      lock();
-      strlcpy(name, saveName, sizeof name);
-      unlock();
-      int st = hx::request(hx::editor, 71, [&](mpack_writer_t *w) {
-        mpack_start_map(w, 3);
-        mpack_write_uint(w, 107);
-        mpack_write_uint(w, SAVE_SETLIST);  // never anything else: only CLAUDE TEST may be written
-        mpack_write_uint(w, 108);
-        mpack_write_uint(w, SAVE_POS);
-        mpack_write_uint(w, 109);
-        mpack_write_cstr(w, name);
-        mpack_finish_map(w);
-      }, 5000);
-      needList = true;
-      scheduleCurrent(300);
-      if (okStatus(st)) finish(c, 0, "saved the edit buffer to preset %d (CLAUDE TEST, position %d) as \"%s\"", SAVE_POS + 1, SAVE_POS, name);
-      else finish(c, -1, "save: device refused (%d)", st);
+    case C_PSAVE:
+    case C_PRENAME:
+    case C_PCOPY:
+    case C_PSWAP:
+    case C_PREAD:
+    case C_PWRITE:
+      runPresetCmd(c);
+      break;
+    case C_UNDO: {
+      char m[120];
+      int st = store::undo((uint32_t)c.v, m, sizeof m);
+      afterWrite();
+      finish(c, st == 0 ? 0 : -1, "%s", m);
+      break;
+    }
+    case C_GREAD: {
+      uint8_t vt;
+      float v;
+      int st = store::readGlobal(c.a, &vt, &v);
+      if (st == 0) finish(c, 0, "%d %u %g", c.a, vt, v);
+      else finish(c, -1, "global setting %d: read failed (%d)", c.a, st);
+      break;
+    }
+    case C_GSET: {
+      const store::GlobalDef *d = store::globalDef(c.a);
+      if (!d) { finish(c, -1, "global setting %d is not in the bridge's table of writable settings", c.a); break; }
+      if (!(c.v >= d->min && c.v <= d->max)) { finish(c, -1, "%s: %g is outside %g..%g", d->name, c.v, d->min, d->max); break; }
+      uint8_t vt;
+      float old;
+      if (store::readGlobal(c.a, &vt, &old) != 0) { finish(c, -1, "%s: could not read the current value; nothing changed", d->name); break; }
+      if (vt != d->vtype) { finish(c, -1, "%s: the Stomp reports type %u, expected %u; nothing changed", d->name, vt, d->vtype); break; }
+      char what[40];
+      snprintf(what, sizeof what, "set %s", d->name);
+      if (!store::rememberGlobal(c.a, vt, old, what)) { finish(c, -1, "%s: could not write the undo entry; nothing changed", d->name); break; }
+      int st = store::writeGlobal(c.a, vt, c.v);
+      float now = old;
+      store::readGlobal(c.a, &vt, &now);
+      if (st == 0 && vt == 2) finish(c, 0, "%s: %s -> %s", d->name, old ? "On" : "Off", now ? "On" : "Off");
+      else if (st == 0) finish(c, 0, "%s: %g -> %g %s", d->name, old, now, d->unit);
+      else finish(c, -1, "%s: the Stomp refused %g (%d)", d->name, c.v, st);
       break;
     }
     case C_REFRESH:
