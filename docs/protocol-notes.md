@@ -33,6 +33,15 @@ Over the XIAO, the full preset list (128 presets, 3,768 bytes) arrives in about 
 
 One difference: the reply to "open stream" (seq 7) is a header-only `cmd 0x08` ack at full speed. The first data packet, which holds the total length, comes back as the reply to the first chunk request. Each device packet still arrives as one transfer (a short packet ends it), so the 16-byte header framing is unchanged.
 
+## Full speed: host sends and long messages (bridge firmware, 2026-12-11)
+
+- **Every host packet must fit in one short USB packet** (under the 64-byte max packet size). A single 90-byte request (`op 23` with padded args) got no reply and the channel stopped answering altogether, even keepalives, until reopened. Every request the bridge sent before that happened to be under 64 bytes. Splitting into 60-byte HX packets works: the first with the inner header and 36 payload bytes, then `cmd 0x04` packets with 44 more each. A 2-packet request got its normal reply.
+- **Long messages are still unsolved at full speed.** HX Edit at high speed sends 512 + 32 byte packets (512 payload bytes) and waits for a `cmd 0x08` ack (arg +0x200) after each pair (capture `20261211-061132-blocks`, op 21). At full speed the Stomp acked nothing after about 512 bytes, whether sent as 272-, 64- or 60-byte packets. With 64- or 60-byte packets it then NAKed every OUT packet, and **only a power cycle of the Stomp cleared that** (a USB replug did not, because the Stomp keeps its own power). Next step: capture HX Edit at full speed (a USB 1.1 hub, or a port forced to full speed) to see how it paces a long message. Until then the bridge refuses requests over 256 bytes of MessagePack.
+- `op 21`'s blob (`110`) is MessagePack **bin**, while `op 22` returns the blob as **str16**.
+- **A block's value count depends on the firmware that saved it.** New firmware params are appended to the plain list: Nonlinear had 13 plain values in presets stored earlier and 18 in a freshly created block; Feedbacker 12 and 13. So the "@" params must be lined up by the block's own plain count (`11.3`), not the catalog's.
+- `op 40` (change model) works for any id the Stomp supports and returns the new block's defaults, so it can be used to check a model catalog (`tools/map_models.py sweep`). It refuses (status 255) the dual cab + IR models, splits/joins, FX Loop 3/4 and other routing blocks when used on an effect slot.
+- Notification **39** = block focus `{98: slot, 26: 0}`: the block selected on the Stomp (or with a footswitch press). Notification **43** = snapshot renamed `{92: n, 109: name}`. Notification **41** = footswitch LED `{70: switch, 63: on, 66: colour}`, seen together with 49 for footswitch toggles.
+
 ## Idle HX Edit session: three channels and keepalives (capture `20261211-054246-hxedit-idle`)
 
 While HX Edit sits connected and idle, it keeps three logical channels open. Each one exchanges a 16-byte `cmd 0x10` packet about once per second in each direction:
@@ -262,7 +271,7 @@ The blob's signal-chain list matches the `.hlx` blocks one to one, and the value
 | 8 | 166 | HD2_Chorus |
 | 9 | — | output; 10 = split, 19 = join |
 
-**Numeric model id → symbolicID: mostly solved, see "Model id map" below.** Background: `res\HelixModelDefs.bin` is a MessagePack list of 681 model definitions with names, params, ranges and defaults, but it has no numeric id: its list position doesn't match, and neither does alphabetical order. HX Edit's own binaries don't contain the table either. Plan: export the whole setlist (`.hls`, session `import-export`), read every stored preset with op 4, and pair the models up by slot. That covers every model in the presets on the device. Models in no preset can be mapped later by adding them in HX Edit and capturing.
+**Numeric model id → symbolicID: solved. `res\Helix.sym` is a list whose position is the model id** (it agrees with all 250 ids mapped from presets, covers 829 of its 833 entries, and its symbols carry the variant, e.g. `...Stereo` / `...Mono`). Its per-entry parameter list gives the variant's plain params in value order. See `tools/make_catalog.py`. Older background: `res\HelixModelDefs.bin` is a MessagePack list of 681 model definitions with names, params, ranges and defaults, but it has no numeric id: its list position doesn't match, and neither does alphabetical order. HX Edit's own binaries don't contain the table either. Plan: export the whole setlist (`.hls`, session `import-export`), read every stored preset with op 4, and pair the models up by slot. That covers every model in the presets on the device. Models in no preset can be mapped later by adding them in HX Edit and capturing.
 
 ### Model catalog (local only)
 

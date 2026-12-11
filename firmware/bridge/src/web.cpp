@@ -155,6 +155,11 @@ void webBegin() {
     String ch = r->hasParam("ch") ? r->getParam("ch")->value() : "";
     String act = r->hasParam("action") ? r->getParam("action")->value() : "";
     Cmd c;
+    if (act == "echoblob") {  // chunked-send test: write the edit buffer back unchanged
+      c.kind = C_ECHOBLOB;
+      bridgeCommand(c);
+      return r->send(200, "text/plain", "ok\n");
+    }
     c.kind = C_DEBUG;
     c.a = ch == "cfg" ? 0 : ch == "editor" ? 1 : ch == "notify" ? 2 : -1;
     c.b = act == "mute" ? 1 : act == "crash" ? 2 : 0;
@@ -175,6 +180,34 @@ void webBegin() {
     c.a = n;
     bridgeCommand(c);
     r->send(200, "text/plain", "ok\n");
+  });
+  // Dev: /api/req?ch=editor&op=40&args=<msgpack hex> queues one request; /api/reply returns
+  // "<id> <status> <reply hex>" once it is done ("<id> pending" before that).
+  server.on("/api/req", HTTP_GET, [](AsyncWebServerRequest *r) {
+    String h = r->hasParam("args") ? r->getParam("args")->value() : "";
+    String ch = r->hasParam("ch") ? r->getParam("ch")->value() : "editor";
+    int op = r->hasParam("op") ? r->getParam("op")->value().toInt() : -1;
+    size_t n = h.length() / 2;
+    if (op < 0 || op > 255 || n > sizeof rawBuf || h.length() % 2) return r->send(400, "text/plain", "op=0..255, args=up to 64 bytes of hex\n");
+    if (reqDone != reqId) return r->send(409, "text/plain", "busy\n");
+    for (size_t i = 0; i < n; i++) rawBuf[i] = strtoul(h.substring(2 * i, 2 * i + 2).c_str(), nullptr, 16);
+    Cmd c;
+    c.kind = C_REQ;
+    c.a = ch == "cfg" ? 0 : 1;
+    c.b = op;
+    c.v = n;
+    reqId = reqId + 1;
+    if (!bridgeCommand(c)) { reqDone = reqId; return r->send(503, "text/plain", "queue full\n"); }
+    r->send(200, "text/plain", String(reqId) + "\n");
+  });
+  server.on("/api/reply", HTTP_GET, [](AsyncWebServerRequest *r) {
+    if (reqDone != reqId) return r->send(200, "text/plain", String(reqId) + " pending\n");
+    AsyncResponseStream *res = r->beginResponseStream("text/plain");
+    res->printf("%u %d ", reqDone, reqStatus);
+    static const char hx[] = "0123456789abcdef";
+    for (size_t i = 0; i < reqReplyLen; i++) { res->write(hx[reqReply[i] >> 4]); res->write(hx[reqReply[i] & 15]); }
+    res->write('\n');
+    r->send(res);
   });
   server.on("/api/state", HTTP_GET, [](AsyncWebServerRequest *r) {
     String s = "{\"status\":" + statusJson() + ",\"presets\":" + presetsJson() + ",\"preset\":" + presetJson() + "}";

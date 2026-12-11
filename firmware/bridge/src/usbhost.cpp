@@ -216,7 +216,14 @@ bool send(const uint8_t *d, size_t n) {
     return false;
   }
   if (xSemaphoreTake(outDone, pdMS_TO_TICKS(2000)) != pdTRUE) {
-    logf("usb: OUT timed out");
+    // The Stomp is NAKing. Cancel the transfer, or it stays in flight and every later submit
+    // fails with ESP_ERR_NOT_FINISHED.
+    esp_err_t h = usb_host_endpoint_halt(dev, EP_OUT);
+    esp_err_t f = usb_host_endpoint_flush(dev, EP_OUT);
+    bool done = xSemaphoreTake(outDone, pdMS_TO_TICKS(200)) == pdTRUE;
+    esp_err_t c = usb_host_endpoint_clear(dev, EP_OUT);
+    logf("usb: OUT timed out; cancelled (halt %s, flush %s, %s, clear %s)", esp_err_to_name(h), esp_err_to_name(f),
+         done ? "callback" : "no callback", esp_err_to_name(c));
     return false;
   }
   if (outStatus != USB_TRANSFER_STATUS_COMPLETED) {

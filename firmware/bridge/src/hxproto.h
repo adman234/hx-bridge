@@ -32,6 +32,7 @@ struct Channel {
   uint32_t rx = 0;
   size_t need = 0, have = 0;
   bool gotHandshake = false, gotClose = false;
+  uint32_t acksIn = 0;  // packets with the ack bit (0x08) set: 0x08, 0x0C, 0x18
   bool staleTried = false;  // the 256-seq stale close runs once per connection
   uint32_t openFails = 0;
   uint32_t msgCount = 0, lastRx = 0, lastKeepalive = 0;

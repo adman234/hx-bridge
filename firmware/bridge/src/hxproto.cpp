@@ -154,9 +154,11 @@ static void onPacket(const usbh::Pkt &p) {
     else c.gotClose = true;
     return;
   }
+  if (cmd & 0x08) c.acksIn++;
   if (L <= 8) {
-    if (cmd == 0x10) c.keepalivesIn++;
-    else if (cmd == 0x08) c.emptyAcks++;
+    if (cmd & 0x10) c.keepalivesIn++;
+    if (cmd == 0x08) c.emptyAcks++;
+    else if (cmd != 0x10 && cmd != 0x18) loghex((String(c.name) + ": header-only cmd").c_str(), p.data, p.len, 16);
     return;
   }
   if (cmd != 0x04 && cmd != 0x0C) {
@@ -316,9 +318,19 @@ bool open(Channel &c) {
   return c.up;
 }
 
+// Requests longer than one packet go out in pieces. At full speed every host packet must fit in
+// one short USB packet (under the 64-byte max packet size): a single 90-byte request stalls the
+// channel (it stops answering, even keepalives, until reopened). So pieces are 60 bytes: the
+// first carries the inner header and 36 payload bytes, each following cmd 0x04 packet 44 more
+// from byte 16. A 2-piece request works. Streams of 512+ bytes do not: whether in 64- or
+// 60-byte pieces, the Stomp sends no ack and then NAKs everything until it is power-cycled
+// (a USB replug is not enough). See MAX_SAFE below.
+static uint8_t txBuf[12288];
+static const size_t FIRST_CHUNK = 60 - 16 - 8, NEXT_CHUNK = 60 - 16;
+
 int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   if (!c.up) return -2;
-  uint8_t body[usbh::XFER_SIZE - 16];
+  uint8_t *body = txBuf;
   body[0] = 0x01;
   body[1] = 0x00;
   body[2] = c.res;
@@ -326,7 +338,7 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   uint16_t tx = nextTx++;
   if (nextTx > 60000) nextTx = 2000;
   mpack_writer_t w;
-  mpack_writer_init(&w, (char *)body + 8, sizeof body - 8);
+  mpack_writer_init(&w, (char *)body + 8, sizeof txBuf - 8);
   mpack_start_map(&w, 3);
   mpack_write_uint(&w, 102);
   mpack_write_uint(&w, tx);
@@ -337,9 +349,12 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   else mpack_write_nil(&w);
   mpack_finish_map(&w);
   size_t n = mpack_writer_buffer_used(&w);
-  if (mpack_writer_destroy(&w) != mpack_ok || 16 + 8 + n > 272) {
-    // Longer requests need chunking (the device acks each 256-byte piece); not needed yet.
-    logf("%s: op %d request too big", c.name, op);
+  // At full speed the Stomp stops taking data after about 512 bytes of a message (no ack, then
+  // it NAKs everything until it is power-cycled), so how HX Edit paces long messages there is
+  // still unknown. Until a full-speed capture shows it, longer requests are refused.
+  static const size_t MAX_SAFE = 256;
+  if (mpack_writer_destroy(&w) != mpack_ok || n > MAX_SAFE) {
+    logf("%s: op %d request too big (%u B, max %u at full speed for now)", c.name, op, (unsigned)n, (unsigned)MAX_SAFE);
     return -3;
   }
   uint32_t len = n;
@@ -347,8 +362,29 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   pendingCh = &c;
   pendingTx = tx;
   replyDone = false;
+  size_t first = n < FIRST_CHUNK ? n : FIRST_CHUNK;
+  uint32_t a0 = c.acksIn;
+  send(c, 0x04, body, 8 + first);
+  size_t window = 8 + first;
+  for (size_t off = first; off < n && c.up; off += NEXT_CHUNK) {
+    if (window >= 512) {
+      uint32_t t = millis();
+      while (c.acksIn == a0 && millis() - t < 1000 && c.up && usbh::ready()) pump(5);
+      if (c.acksIn == a0) {  // stop rather than overfill the Stomp's buffer
+        logf("%s: op %d: no ack after %u of %u bytes; giving up", c.name, op, (unsigned)off, (unsigned)n);
+        pendingCh = nullptr;
+        c.fails++;
+        return -1;
+      }
+      a0 = c.acksIn;
+      window -= 512;
+    }
+    size_t k = n - off < NEXT_CHUNK ? n - off : NEXT_CHUNK;
+    send(c, 0x04, body + 8 + off, k);
+    window += k;
+  }
+  if (n > first) logf("%s: op %d sent in %u packets (%u B)", c.name, op, (unsigned)(1 + (n - first + NEXT_CHUNK - 1) / NEXT_CHUNK), (unsigned)n);
   uint32_t acks0 = c.emptyAcks;
-  send(c, 0x04, body, 8 + n);
   uint32_t t0 = millis(), lastPoll = millis();
   while (!replyDone && millis() - t0 < timeoutMs && c.up && usbh::ready()) {
     uint32_t before = c.lastRx;

@@ -111,19 +111,36 @@ a{color:var(--acc)}
 <div class="toast" id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
-let ws,cat=null,status={},presets=[],P=null,sel=null,drag=null;
+let ws,cat=null,ctl=null,status={},presets=[],P=null,sel=null,focus=null,drag=null;
 const COL={amp:'#e5484d',preamp:'#e5484d',cab:'#b5651d',cabmicirs:'#b5651d',cabmicirswithpan:'#b5651d',distortion:'#f76b15',compressor:'#ffc53d',gate:'#ffc53d',eq:'#a1a7b3',modulation:'#3e9bff',delay:'#30c26a',reverb:'#ff9f40',
 'pitch-synth':'#a78bfa',filter:'#c084fc',wah:'#ec4899',volumepan:'#22c5c5',sendreturn:'#94a3b8',fixed:'#94a3b8',io:'#94a3b8'};
 const CATN={cabmicirs:'cab + IR',cabmicirswithpan:'dual cab','pitch-synth':'pitch / synth',volumepan:'volume / pan',sendreturn:'send / return',compressor:'dynamics'};
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),1800)}
 function send(o){if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))}
 function model(m){const c=cat&&cat[m];return c?{n:c.n,c:c.c,np:c.np,p:c.p}:{n:'Model '+m,c:'',p:null}}
-function meta(b,k){const mi=model(b.m);const v=b.v[k];if(mi.p&&mi.p[k]){const p=mi.p[k];return{n:p[0],vt:p[1],min:+p[2],max:+p[3],d:p[4]}}
- if(typeof v=='boolean')return{n:'#'+(k+1),vt:2,min:0,max:1,d:''};
- if(Number.isInteger(v)&&Math.abs(v)<64)return{n:'#'+(k+1),vt:0,min:Math.min(0,v),max:Math.max(10,v),d:''};
- const lo=v<0?Math.floor(v*2):0,hi=v>1?Math.ceil(v*2):1;return{n:'#'+(k+1),vt:1,min:lo,max:hi,d:''}}
+// A block saved by older firmware can have fewer plain params than the catalog (new params
+// are added at the end of the plain list), so the "@" params line up by the block's own np.
+function crow(b,mi,k){if(!mi.p)return null;if(b.np==null||mi.np==null)return mi.p[k]||null;
+ return k<b.np?(k<mi.np?mi.p[k]:null):(mi.p[mi.np+k-b.np]||null)}
+function meta(b,k){const mi=model(b.m);const v=b.v[k];const r=crow(b,mi,k);const nm=r?r[0]:'#'+(k+1);if(r&&r[1]!=null){const p=r;return{n:p[0],vt:p[1],min:+p[2],max:+p[3],d:p[4]}}
+ if(typeof v=='boolean')return{n:nm,vt:2,min:0,max:1,d:''};
+ if(Number.isInteger(v)&&Math.abs(v)<64)return{n:nm,vt:0,min:Math.min(0,v),max:Math.max(10,v),d:''};
+ const lo=v<0?Math.floor(v*2):0,hi=v>1?Math.ceil(v*2):1;return{n:nm,vt:1,min:lo,max:hi,d:''}}
 function hz(v){return v>=1000?(v/1000).toFixed(v>=10000?1:2)+' kHz':Math.round(v)+' Hz'}
-function fmt(m,v){const d=m.d||'';
+// HX Edit's display specs (catalog "d", from HelixControls.json): choice names, printf formats
+// per value range, scaling. Falls back to the guesses below for types without a spec.
+function cf(f,x){return f.replace(/%([-+ #0]*)(\d*)(?:\.(\d+))?([dfs%])/g,(a,fl,w,pr,c)=>{if(c=='%')return'%';
+ let s=c=='d'?String(Math.round(x)):c=='f'?x.toFixed(pr===undefined?6:+pr):String(x);if(/^-0(\.0*)?$/.test(s))s=s.slice(1);
+ if(fl.includes('+')&&!s.startsWith('-'))s='+'+s;if(w&&s.length<+w)s=(fl.includes('0')?'0':' ').repeat(+w-s.length)+s;return s})}
+function fmtSpec(sp,m,v){const F=sp.format;
+ if(Array.isArray(F)&&typeof F[0]=='string'){let i=typeof v=='boolean'?+v:Math.round(v);if(F.length==m.max-m.min+1&&m.min!=0)i-=m.min;return F[i]!==undefined?F[i]:String(i)}
+ let x=typeof v=='boolean'?+v:v;
+ if(sp.minimumValue!=null&&sp.maximumValue!=null&&m.max>m.min)x=sp.minimumValue+(x-m.min)/(m.max-m.min)*(sp.maximumValue-sp.minimumValue);
+ else x=x*(sp.dspToDisplayScale||1)+(sp.dspToDisplayIntegerOffset||0);
+ if(Array.isArray(F)){const e=F.find(e=>x>=e.lowerBound&&x<e.upperBound)||F[F.length-1];return cf(e.formatUnits||e.format||'%.1f',x*(e.unitsMultiplier||1))}
+ if(typeof F=='string')return cf(sp.formatUnits||F,x);
+ return sp.isDiscrete?String(Math.round(x)):(Math.round(x*10)/10).toString()}
+function fmt(m,v){const d=m.d||'';const sp=ctl&&ctl[d];if(sp)try{return fmtSpec(sp,m,v)}catch(_){}
  if(m.vt==2)return v?'On':'Off';
  if(m.vt==0)return String(Math.round(v)+(d.includes('1based')?1:0));
  if(/cut$/.test(d)){if(d.includes('high')&&v>=m.max-1)return'Off';if(d.includes('low')&&v<=20)return'Off';return hz(v)}
@@ -142,8 +159,9 @@ function connect(){ws=new WebSocket(`ws://${location.host}/ws`);
 function on(m){switch(m.t){
  case'status':status=m;renderStatus();break;
  case'presets':presets=m.names||[];renderList();renderPreset();break;
- case'preset':{const same=P&&P.pos==m.pos&&P.name==m.name;P=m;if(!same||!P.blocks.some(b=>b.s==sel))sel=P.blocks.length?(P.blocks.find(b=>b.on)||P.blocks[0]).s:null;renderAll();break}
+ case'preset':{const same=P&&P.pos==m.pos&&P.name==m.name;P=m;if(!same||!P.blocks.some(b=>b.s==sel))sel=P.blocks.length?(blk(focus)||P.blocks.find(b=>b.on)||P.blocks[0]).s:null;renderAll();break}
  case'loading':if(P){P.loading=true;P.pos=m.pos;renderPreset()}break;
+ case'focus':focus=m.s;if(blk(m.s)&&sel!=m.s&&!(drag&&Date.now()-drag.t<1500)){sel=m.s;renderChain();renderEditor()}break;
  case'snap':if(P){P.snap=m.n;renderSnaps()}break;
  case'tempo':if(P){P.tempo=m.v;renderPreset()}break;
  case'block':{const b=blk(m.s);if(b){b.on=m.on;renderChain();if(b.s==sel)renderEditorHead()}break}
@@ -220,7 +238,7 @@ function renderList(){const f=$('filter').value.toLowerCase(),e=$('plist');e.inn
   b.innerHTML='<span class="n">'+(i+1)+'</span><span></span>';b.lastChild.textContent=n||'(empty)';
   b.onclick=()=>{select(i);closeSheets()};e.appendChild(b)})}
 function select(i){if(!presets.length&&!P)return;const n=presets.length||128;i=(i+n)%n;send({t:'select',pos:i});if(P){P.loading=true;P.pos=i;renderPreset()}}
-function loadCat(){if(loadCat.busy)return;loadCat.busy=1;fetch('/catalog.json').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.m){cat=j.m;renderAll();renderStatus()}}).catch(()=>{}).finally(()=>loadCat.busy=0)}
+function loadCat(){if(loadCat.busy)return;loadCat.busy=1;fetch('/catalog.json').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.m){cat=j.m;ctl=j.d||null;renderAll();renderStatus()}}).catch(()=>{}).finally(()=>loadCat.busy=0)}
 function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'))}
 $('openList').onclick=()=>{renderList();$('listSheet').classList.add('open');const c=$('plist').querySelector('.cur');if(c)c.scrollIntoView({block:'center'})};
 $('prev').onclick=()=>P&&select(P.pos-1);$('next').onclick=()=>P&&select(P.pos+1);

@@ -27,13 +27,15 @@ The page's Settings sheet can also upload a `firmware.bin`. If an update ever br
 
 ## Model and parameter names
 
-Names, ranges and units come from HX Edit's model files, which belong to Line 6. They are not in the firmware. Build the catalog on the PC from the local HX Edit install and send it to the device's flash (it stays there across firmware updates):
+Names, ranges, units and choice names come from HX Edit's res folder, which belongs to Line 6. They are not in the firmware or the repo. Build the catalog on the PC from the local HX Edit install and send it to the device's flash (it stays there across firmware updates):
 
 ```powershell
-.venv\Scripts\python.exe tools\make_catalog.py --check --upload hx-bridge.local
+.venv\Scripts\python.exe tools\make_catalog.py --check --sweep --upload hx-bridge.local
 ```
 
-`--check` confirms the parameter order against every captured preset blob. Models that are not in `data/model-ids.json` yet show as "Model N" with numbered parameters.
+- `Helix.sym` gives the numeric model ids (list position) and each mono/stereo variant's params in value order; `*.models` the names, ranges and display types; `HelixControls.json` how each display type is shown (units, choice names, scaling). The page formats values the way HX Edit does.
+- `--check` compares value counts with every captured preset blob. Blocks saved by older firmware can have fewer plain params; the page lines the "@" params up by the block's own `np`.
+- `--sweep` compares counts and defaults with what the Stomp itself reported for each model id. To refresh that file, load CLAUDE TEST and run `tools\map_models.py sweep` (it changes one block of the edit buffer to every id with op 40; load another preset afterwards to drop the edits).
 
 ## Code layout
 
@@ -56,12 +58,19 @@ Names, ranges and units come from HX Edit's model files, which belong to Line 6.
 
 ### WebSocket messages
 
-Device → page: `status`, `presets {names}`, `preset {pos, name, snap, snaps, tempo, blocks: [{s, m, on, b, np, v}]}`, `loading`, `snap`, `block {s, on}`, `param {s, k, v}`, `tempo`.
+Device → page: `status {…, stuck}`, `presets {names}`, `preset {pos, name, snap, snaps, tempo, blocks: [{s, m, on, b, np, v}]}`, `loading`, `snap`, `block {s, on}`, `param {s, k, v}`, `tempo`, `focus {s}` (block selected on the Stomp; the page follows it).
 Page → device: `select {pos}`, `snap {n}`, `toggle {s, on}`, `param {s, k, v}`, `refresh`.
 
 `s` is the block's index in the chain list (the protocol's `98`). `k` indexes the block's value list: values below `np` are ordinary params (op 30 with `29: true, 28: k`), the rest are "@" params such as a cab's mic (`29: false, 28: k - np`).
 
+## Dev endpoints (remove or protect before a public release)
+
+- `/api/req?ch=editor|cfg&op=N&args=<msgpack hex>` queues one request; `/api/reply` returns `<id> <status> <reply hex>`.
+- `/api/debug?ch=…&action=reopen|mute`, `?action=crash`, `?action=echoblob` (reads the edit buffer with op 22 and writes it back with op 21: the long-message test).
+- `/api/raw?hex=…` sends one raw packet.
+
 ## Not done yet
 
-- Requests longer than one packet (preset writes, op 21 whole-preset preview) need chunked sends; `hx::request` refuses them for now.
+- **Long requests at full speed.** Host packets must fit one short USB packet, so `hx::request` sends 60-byte pieces; 2-piece requests work. Streams of 512+ bytes make the Stomp stop taking data (no ack, then NAKs until it is power-cycled), so requests over 256 bytes are refused for now. Preset writes (op 8) and whole-preset preview (op 21) wait on a full-speed capture of HX Edit.
+- Block editing on the page (add, delete, move, change model).
 - MCP endpoint, setup/flash site, fallback-AP logic (the AP is simply always on).
