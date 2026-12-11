@@ -201,7 +201,9 @@ After every snapshot change HX Edit reads global setting 73 (value 1), probably 
 | 1080 | 37 | `{98: block, 95: ?, 96: ?, 74: 0, 71: controller}` | **Controller assign** for a block parameter; `71: 0` clears it. The reply holds the assignment (`0`, `1` controller, `4`, `5` block, `9`, `10` min/max?, `11`). Notification 34. |
 | 1001 | 6 | `{107, 108, 109: name}` | Probably **rename a stored preset**: sent during the tempo step with the unchanged name. The stored Woody Blue blob is byte-identical before and after, so it didn't save the edits. Notification 6, then 1 (done). |
 
-Global setting ids seen: 15 (40.0), 16 tempo, 21, 27, 28 current preset, 73 (snapshot edits?), 95, 96 (the toggle changed in this session), 129–131, 132, 136, 190 Global EQ low freq, 192 low gain, 199 low cut (so 190–200 are probably the 11 Global EQ values in order), 201, 202. A Global EQ drag sends op 25 about 4 times a second.
+Global setting ids seen: 15 (40.0), 16 tempo, 21, 27, 28 current preset, 73 (snapshot edits?), 95, 96 (the toggle changed in this session), 129–131, 132, 136, 190 Global EQ low freq, 192 low gain, 199 low cut, 201, 202. A Global EQ drag sends op 25 about 4 times a second.
+
+**Confirmed from the bridge (2026-12-11):** op 24 answers status 0 for ids 0–136, 150–164 and 190–203; values come back as bool, int, float or nil. **190–200 are the 11 Global EQ values in op 76's order**, **203 is Global EQ on/off** (op 76 key 63 follows it), and **op 25 `{118: 16, 119: bpm}` sets the tempo**. The other ids are still unnamed (HX Edit's Device Settings and the Stomp's Global Settings screens would name them), so the bridge writes only 16, 190–200 and 203, from a table with ranges (`store.cpp`), and keeps the old value in its undo log.
 
 ## Preset management (capture `20261211-065307-preset-manage`, slot 13)
 
@@ -214,7 +216,9 @@ Global setting ids seen: 15 (40.0), 16 tempo, 21, 27, 28 current preset, 73 (sna
 
 Op 20 and op 4 take the **position** (`108`). After the swap, CLAUDE TEST (id 13) was loaded as `108: 14`. Op 1's list gives `{id: …}` in position order, which is how to translate.
 
-**Test slot:** setlist 0, position 13 ("CLAUDE TEST") is the only slot the bridge may write to while it's being developed (Adam's decision, 2026-12-11).
+**Test slot:** setlist 0, position 13 ("CLAUDE TEST") is the place for experiments. Since 2026-12-11 (Adam) the bridge may write any slot, but each write names the preset it expects there (refused otherwise) and keeps the replaced blob in its undo log first.
+
+**Confirmed from the bridge (2026-12-11):** op 8 with the blob as **str16** (bin is refused with `111: -3`) and the name with a trailing NUL writes a slot byte for byte (re-read with op 4 is identical); status 1, then notifications 6 and 1 `{102: tx, 103: 0}`. Op 6 rename: status 1, then notification 1. Op 71 saves the edit buffer (status 0) and makes the target the current preset. Writing the slot of the loaded preset makes the Stomp reload it by itself.
 
 There is no "clear" in HX Edit's right-click menu. Clearing a slot is presumably writing a blank preset with op 8.
 
@@ -225,14 +229,19 @@ All on `1001→03EF`, bracketed by op 255 … 254 like preset writes:
 | Op | Args | Effect |
 |---|---|---|
 | 13 | `{101: 2}` | List IRs → `[{112: slot, 109: name, 104: md5, 123, 124, 125}]` |
-| 9 | `{112: slot, 113: u32 (checksum?), 109: name, 114: 1, 115: 3, 123: false, 124: false, 125: 0, 110: <8192 B>}` | **Import an IR.** HX Edit converts the .wav first. 8192 B = 2048 float32 samples, so the device stores a fixed-length IR and the bridge would have to resample and trim .wav files the same way. Status 1, then notification 1 when stored. |
+| 9 | `{112: slot, 113: checksum, 109: name + NUL, 114: 1, 115: 3, 123: false, 124: false, 125: 0, 110: <8192 B as str16>}` | **Import an IR** (confirmed from the bridge). 8192 B = 2048 float32 little-endian samples at 48 kHz; HX Edit converts the .wav first. **`113` is the sum of the 2048 samples read as little-endian uint32, modulo 2³²**: with a wrong value the Stomp still answers status 1 and notification 1 but quietly doesn't store the IR. Status 1, then notification 1 when stored; the list read right after may not show it yet. |
 | 15 | `{112: slot}` | **Delete an IR** |
 
-Block IR references use the md5 (`27` in the block data), not the slot.
+Slots count from 0 here; IR blocks (IR 1024/2048, models 149/150/708) pick one with their first param **IR Select = slot + 1** (an ordinary op 30), and the Stomp then sets the block's key `27` to that IR's md5. Presets refer to IRs by that md5 (the md5 of the 8192 sample bytes), so a preset blob that uses an IR contains its md5 as text. No op to read an IR's samples back is known, so a deleted IR can't be restored without the original file.
+
+## Dual blocks, special blocks and the fixed slots (from the bridge, 2026-12-11)
+
+- **Dual blocks** (`24.23: true`): the second model's params are set with op 30 `{98: slot, 29: true, 26: 1, 28: index, 119: value}`; `26: 0` is the first model. Notification 30 carries the same `26`. The bridge calls the second model's params 64 + index.
+- **Special blocks** (slot kind 7: loopers): model in `20.8`, family `20.9`, on `20.10`, values in `20.7` (`{2, 3, 4}` like key 11). op 30 by slot works on them.
+- **Input / output** (slots 0 and 9): values in `20.7` (input: gate on, threshold, decay; output: pan, level), catalogued as models 147 and 181. **Split / merge** (10 and 19): the model is nested, `20.15` / `20.17` with `8` model (257 Split Y, 151 Mixer, ...) and `7` values. op 30 by slot number sets all four.
 
 ## Not captured (and not needed yet)
 
-- **Tempo write:** HX Edit's tempo box wasn't found. Tempo is global setting 16 (it arrives as notification 22 on every preset load), so op 25 `{118: 16, 119: bpm}` is the likely write; test it from the bridge.
 - **Tap tempo:** no traffic at all, perhaps because TAP was reassigned on this Stomp.
 - **Knob on the amp:** only setting 132 toggled. Knob turns do show up as notification 30 (seen for the cab in session 3).
 - **Tuner pitch:** the tuner stream arrives while the tuner is open, but the decoder shows it as `null`; it needs an instrument plugged in to see values change.

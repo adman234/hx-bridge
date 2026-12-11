@@ -21,22 +21,24 @@ Setup should feel like other smart-home devices:
 - **Combine with helix-viewer** (`adman234/helix-viewer`, local clone `C:\Users\Adam\Documents\GitHub\helix-viewer`; views and edits `.hlx` / `.l6t` presets in the browser, via GitHub Pages or Docker). View, share, export and edit presets in the browser, then **send them to the Stomp** through the bridge. Read and write go through op 4 / op 8, with `.hlx` mapped to the device blob via `data/model-ids.json`.
 - **A social site for presets:** share, upload, browse, tweak and remix presets, social-media style. It could also offer "send to my Stomp" through the bridge.
 
-## Current state (2026-12-11, evening)
+## Current state (2026-12-11, night)
 
-- `firmware/bridge`: phone web page, live over WebSocket. Presets, snapshots, block on/off, parameter knobs with HX Edit's names and units, and an edit mode: add (model picker), replace, delete, move/swap blocks, and save to preset 14 "CLAUDE TEST" (the only stored preset it can write). It follows changes made on the Stomp. Own AP, home Wi-Fi, `hx-bridge.local`, OTA, `/log`.
-- **MCP endpoint** at `/mcp` (milestone 2): 13 tools, tested with the official MCP Python SDK (`tools/mcp_smoke.py`).
-- Long messages at full speed work (512-byte windows, see `protocol-notes.md`), so whole-preset writes are possible now.
-- The Stomp is on a Home Assistant smart plug (`switch.christmas_tree_lights_z_2`), so a wedged Stomp can be power-cycled without Adam.
+- `firmware/bridge`: phone web page, live over WebSocket. Presets, snapshots, block on/off, parameter knobs with HX Edit's names and units (dual blocks, loopers, input/output/split/merge included), an edit mode (add, replace, delete, move/swap blocks), saving into any preset, rename/copy/swap of stored presets, an undo log for every stored-preset and global change, Global EQ and tempo, and IR management (list, import a .wav, delete). Own AP, home Wi-Fi, `hx-bridge.local`, OTA, `/log`.
+- **MCP endpoint** at `/mcp`: 23 tools, tested with the official MCP Python SDK (`tools/mcp_smoke.py`).
+- Writes to stored data follow the rules in `firmware/bridge/README.md` (name the expected preset, undo log, global table, IR use check). Adam lifted the CLAUDE TEST-only rule and allowed safe global settings management on 2026-12-11; CLAUDE TEST stays the place for experiments.
+- PC tools: `backup_presets.py` (all presets to `backups/`, restore), `irs.py` (list, import .wav, delete).
+- The Stomp is on a Home Assistant smart plug (`switch.christmas_tree_lights_z_2`), so a wedged Stomp can be power-cycled without Adam. The tree automations' off steps are paused while it is; re-enable them when the Stomp moves off that plug.
 - Model catalog and `models.tsv`: built locally from HX Edit's files by `tools/make_catalog.py`, uploaded to the bridge, never committed.
 
 ## Next
 
-1. **Preview a whole preset** through MCP (op 21 with a blob the agent builds or edits): needs a blob encoder (`tools/blob.py` only decodes).
-2. **Dual blocks** on the page (show the second model's params, add amp+cab).
-3. **Setup and flash site** (milestone 3), as described above. The fallback AP should start only when home Wi-Fi fails (today it is always on).
-4. Read-only extras: snapshot-controlled params, footswitch assignments and LED colours, controller assignments, tuner, tap tempo, Global EQ.
-5. Before the repo goes public: remove or protect the dev endpoints (`/api/debug`, `/api/raw`, `/api/req`, `/api/tune`, `/api/blob21`), add auth for `/mcp`, add a license, and decide about `data/model-ids.json` (Line 6 symbol names).
-6. Unexplained once (2026-12-11): after an add that the Stomp refused with a full chain, slot 1 was gone and an Optical Trem sat in slot 11. Not seen again; the bridge now refuses a 9th block itself.
+1. **Guided session with the USB cable on the PC** (Adam moves the cable): HX Edit "Create Backup" (.hxb: presets, IRs, global settings), an `.hlx` export of CLAUDE TEST with DL4 Multihead, Nonlinear and Feedbacker blocks (names the `#n` params), and HX Edit's Device Settings / the Stomp's Global Settings screens changed one by one to name more global ids.
+2. **Preview a whole preset** through MCP (op 21 with a blob the agent builds or edits): needs a blob encoder (`tools/blob.py` only decodes).
+3. Add dual blocks from the page (MCP can already).
+4. **Setup and flash site** (milestone 3), as described above. The fallback AP should start only when home Wi-Fi fails (today it is always on).
+5. Read-only extras: snapshot-controlled params, footswitch assignments and LED colours, controller assignments, tuner, tap tempo.
+6. Before the repo goes public: add auth for `/mcp` and the page, add a license, and decide about `data/model-ids.json` (Line 6 symbol names). The dev endpoints are already left out of the normal build.
+7. Unexplained once (2026-12-11): after an add that the Stomp refused with a full chain, slot 1 was gone and an Optical Trem sat in slot 11. Not seen again; the bridge now refuses a 9th block itself.
 
 ## Hardware ideas
 
