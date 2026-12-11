@@ -4,6 +4,7 @@
 
 #include "hxproto.h"
 #include "log.h"
+#include "crumb.h"
 #include "models.h"
 #include "state.h"
 #include "usbhost.h"
@@ -64,7 +65,7 @@ static void finish(const Cmd &c, int status, const char *fmt, ...) {
 }
 bool bridgeWait(uint16_t id, uint32_t timeoutMs, int &status, String &msg) {
   uint32_t t = millis();
-  while (millis() - t < timeoutMs) {
+  do {
     if (lastId == id) {
       lock();
       status = lastStatus;
@@ -72,8 +73,8 @@ bool bridgeWait(uint16_t id, uint32_t timeoutMs, int &status, String &msg) {
       unlock();
       return true;
     }
-    delay(10);
-  }
+    if (timeoutMs) delay(10);
+  } while (millis() - t < timeoutMs);
   return false;
 }
 static bool editSlot(int s) { return (s >= 1 && s <= 8) || (s >= 11 && s <= 18); }
@@ -260,6 +261,7 @@ static bool parseBlob(const uint8_t *data, size_t len) {
 }
 
 static bool readCurrent() {
+  crumb("readCurrent");
   int st = hx::request(hx::editor, 23);
   if (st < 0) return false;
   {
@@ -462,6 +464,7 @@ static void flushParams(bool force) {
 }
 
 static void runCommand(const Cmd &c) {
+  crumb("cmd %d a %d b %d", (int)c.kind, c.a, c.b);
   switch (c.kind) {
     case C_SELECT: {
       int pos = c.a, setlist;
@@ -656,7 +659,7 @@ static void runCommand(const Cmd &c) {
       }, 5000);
       needList = true;
       scheduleCurrent(300);
-      if (okStatus(st)) finish(c, 0, "saved the edit buffer to preset %d as \"%s\"", SAVE_POS, name);
+      if (okStatus(st)) finish(c, 0, "saved the edit buffer to preset %d (CLAUDE TEST, position %d) as \"%s\"", SAVE_POS + 1, SAVE_POS, name);
       else finish(c, -1, "save: device refused (%d)", st);
       break;
     }

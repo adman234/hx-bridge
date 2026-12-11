@@ -13,6 +13,7 @@
 #include "index_html.h"
 #include "log.h"
 #include "models.h"
+#include "mcp.h"
 #include "state.h"
 
 using namespace st;
@@ -354,6 +355,7 @@ void webBegin() {
       });
 
   server.onNotFound([](AsyncWebServerRequest *r) { r->send(404, "text/plain", "not found"); });
+  mcpBegin(server);
   server.begin();
 }
 

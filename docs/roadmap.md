@@ -21,21 +21,22 @@ Setup should feel like other smart-home devices:
 - **Combine with helix-viewer** (`adman234/helix-viewer`, local clone `C:\Users\Adam\Documents\GitHub\helix-viewer`; views and edits `.hlx` / `.l6t` presets in the browser, via GitHub Pages or Docker). View, share, export and edit presets in the browser, then **send them to the Stomp** through the bridge. Read and write go through op 4 / op 8, with `.hlx` mapped to the device blob via `data/model-ids.json`.
 - **A social site for presets:** share, upload, browse, tweak and remix presets, social-media style. It could also offer "send to my Stomp" through the bridge.
 
-## Current state (2026-12-11)
+## Current state (2026-12-11, evening)
 
-- `firmware/bridge` (milestone 1, done): phone web page, live over WebSocket. Preset and snapshot select, signal chain with block on/off, parameter knobs with HX Edit's names, units and choice names. It follows changes made on the Stomp (knobs, footswitches, snapshots, presets, the block selected on the Stomp). Own AP, home Wi-Fi, `hx-bridge.local`, OTA, `/log`. Reconnects after unplug, silent channels and planned restarts.
-- Model catalog: every model id from HX Edit's `Helix.sym`, checked against the Stomp's own defaults for 737 ids (`tools/make_catalog.py`, `tools/map_models.py`). Built locally, never committed.
-- `firmware/fs-test`: the full-speed test firmware, kept for reference.
-- Protocol mapping: done for everything HX Edit does (see `protocol-notes.md`), except long host messages at full speed.
+- `firmware/bridge`: phone web page, live over WebSocket. Presets, snapshots, block on/off, parameter knobs with HX Edit's names and units, and an edit mode: add (model picker), replace, delete, move/swap blocks, and save to preset 14 "CLAUDE TEST" (the only stored preset it can write). It follows changes made on the Stomp. Own AP, home Wi-Fi, `hx-bridge.local`, OTA, `/log`.
+- **MCP endpoint** at `/mcp` (milestone 2): 13 tools, tested with the official MCP Python SDK (`tools/mcp_smoke.py`).
+- Long messages at full speed work (512-byte windows, see `protocol-notes.md`), so whole-preset writes are possible now.
+- The Stomp is on a Home Assistant smart plug (`switch.christmas_tree_lights_z_2`), so a wedged Stomp can be power-cycled without Adam.
+- Model catalog and `models.tsv`: built locally from HX Edit's files by `tools/make_catalog.py`, uploaded to the bridge, never committed.
 
 ## Next
 
-1. **Long messages at full speed** (needed for preset writes, op 8, and whole-preset preview, op 21). Requests of 2 packets work; streams of 512+ bytes make the Stomp stop taking data until it is power-cycled. Capture HX Edit at full speed (a USB 1.1 hub, or a PC port forced to full speed) to see how it paces them, then lift the 256-byte cap in `hxproto.cpp`.
-2. **Block editing on the page**: add, delete, move, change model (ops 39, 28, 43, 40, all decoded). Show path B's split and merge points.
-3. **MCP endpoint** at `/mcp` (milestone 2): read presets with names, change params and blocks, preview a whole preset live, save only to setlist 0 position 13 "CLAUDE TEST" while in development.
-4. **Setup and flash site** (milestone 3), as described above. The fallback AP should start only when home Wi-Fi fails (today it is always on).
-5. Read-only extras: snapshot-controlled params, footswitch assignments and LED colours, controller assignments, tuner, tap tempo, Global EQ.
-6. Before the repo goes public: remove or protect the dev endpoints (`/api/debug`, `/api/raw`, `/api/req`), add a license, and decide about `data/model-ids.json` (Line 6 symbol names).
+1. **Preview a whole preset** through MCP (op 21 with a blob the agent builds or edits): needs a blob encoder (`tools/blob.py` only decodes).
+2. **Dual blocks** on the page (show the second model's params, add amp+cab).
+3. **Setup and flash site** (milestone 3), as described above. The fallback AP should start only when home Wi-Fi fails (today it is always on).
+4. Read-only extras: snapshot-controlled params, footswitch assignments and LED colours, controller assignments, tuner, tap tempo, Global EQ.
+5. Before the repo goes public: remove or protect the dev endpoints (`/api/debug`, `/api/raw`, `/api/req`, `/api/tune`, `/api/blob21`), add auth for `/mcp`, add a license, and decide about `data/model-ids.json` (Line 6 symbol names).
+6. Unexplained once (2026-12-11): after an add that the Stomp refused with a full chain, slot 1 was gone and an Optical Trem sat in slot 11. Not seen again; the bridge now refuses a 9th block itself.
 
 ## Hardware ideas
 

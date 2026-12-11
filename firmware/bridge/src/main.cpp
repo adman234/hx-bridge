@@ -14,6 +14,7 @@
 
 #include "bridge.h"
 #include "log.h"
+#include "crumb.h"
 #include "web.h"
 
 static const char *AP_SSID = "HX-Bridge";
@@ -24,6 +25,7 @@ void setup() {
   Serial.begin(115200);
   logInit();
   logf("HX bridge %s %s", __DATE__, __TIME__);
+  logf("reset reason %d; last breadcrumb: %s", (int)esp_reset_reason(), crumbText());
 
   Preferences prefs;  // same namespace and keys as fs-test, so the saved home Wi-Fi carries over
   prefs.begin("hx", true);

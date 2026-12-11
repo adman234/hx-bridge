@@ -12,7 +12,7 @@ It talks HX Edit's own USB protocol, mapped from captures on top of what [OpenHX
 | `firmware/fs-test` | The full-speed test firmware that proved the protocol works over the XIAO |
 | `docs/protocol-notes.md` | The protocol: framing, channels, every opcode and notification seen so far |
 | `docs/roadmap.md` | Where this is going (setup/flash site, MCP) |
-| `tools/` | Capture and decode tooling (below); `make_catalog.py` builds the bridge's model catalog from the local HX Edit install, `map_models.py` checks it against the Stomp |
+| `tools/` | Capture and decode tooling (below); `make_catalog.py` builds the bridge's model catalog from the local HX Edit install, `map_models.py` checks it against the Stomp, `mcp_smoke.py` tests the MCP endpoint |
 | `data/model-ids.json` | Numeric model id → model, worked out from preset exports |
 
 Not in the repo: `captures/` (raw USB captures, several GB), `ref/` (a local OpenHX copy), and `data/catalog.json.gz`. That last file holds names and ranges from HX Edit's model files, which belong to Line 6: `tools/make_catalog.py` builds it from the local HX Edit install and uploads it to the device.

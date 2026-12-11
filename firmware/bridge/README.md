@@ -59,7 +59,13 @@ Names, ranges, units and choice names come from HX Edit's res folder, which belo
 ### WebSocket messages
 
 Device → page: `status {…, stuck}`, `presets {names}`, `preset {pos, name, snap, snaps, tempo, blocks: [{s, m, on, b, np, v}]}`, `loading`, `snap`, `block {s, on}`, `param {s, k, v}`, `tempo`, `focus {s}` (block selected on the Stomp; the page follows it).
-Page → device: `select {pos}`, `snap {n}`, `toggle {s, on}`, `param {s, k, v}`, `refresh`.
+Page → device: `select {pos}`, `snap {n}`, `toggle {s, on}`, `param {s, k, v}`, `refresh`, `add {s, m, m2?}`, `model {s, m}`, `del {s}`, `move {s, to}` (an occupied target swaps), `save {name}` (always preset 14 "CLAUDE TEST"). Device → page also sends `result {ok, msg}` for those.
+
+## MCP endpoint
+
+`POST http://hx-bridge.local/mcp`: MCP over Streamable HTTP, stateless, JSON replies (no SSE stream, no sessions, no auth: LAN only). Tools: `get_preset`, `list_presets`, `select_preset`, `select_snapshot`, `set_block_enabled`, `set_param`, `find_models`, `model_info`, `add_block`, `replace_model`, `delete_block`, `move_block`, `save_to_scratch`. Edits change the edit buffer; `save_to_scratch` writes preset 14 "CLAUDE TEST" and nothing else. Names, ranges and display units come from `/models.tsv` (upload with `tools/make_catalog.py --upload`).
+
+Add it to Claude Code: `claude mcp add --transport http hx-bridge http://hx-bridge.local/mcp`. Test it with `tools/mcp_smoke.py` (official MCP Python SDK; only touches CLAUDE TEST's edit buffer).
 
 `s` is the block's index in the chain list (the protocol's `98`). `k` indexes the block's value list: values below `np` are ordinary params (op 30 with `29: true, 28: k`), the rest are "@" params such as a cab's mic (`29: false, 28: k - np`).
 
@@ -68,9 +74,11 @@ Page → device: `select {pos}`, `snap {n}`, `toggle {s, on}`, `param {s, k, v}`
 - `/api/req?ch=editor|cfg&op=N&args=<msgpack hex>` queues one request; `/api/reply` returns `<id> <status> <reply hex>`.
 - `/api/debug?ch=…&action=reopen|mute`, `?action=crash`, `?action=echoblob` (reads the edit buffer with op 22 and writes it back with op 21: the long-message test).
 - `/api/raw?hex=…` sends one raw packet.
+- `/api/tune?piece=&window=&ack=&gap=&max=&align=&each=&verbose=` changes how long requests are split and paced (defaults: 44, 512, 1000 ms, 0, 12000, align on). `align=0` wedges the Stomp; that is how the window rule was confirmed.
+- `/api/req?…&pad=N` sends `op N` with `{107: 0, 120: <N x's>}` (long-request test); `POST /api/blob21` + `?action=echoblob` sends a given blob with op 21.
 
 ## Not done yet
 
-- **Long requests at full speed.** Host packets must fit one short USB packet, so `hx::request` sends 60-byte pieces; 2-piece requests work. Streams of 512+ bytes make the Stomp stop taking data (no ack, then NAKs until it is power-cycled), so requests over 256 bytes are refused for now. Preset writes (op 8) and whole-preset preview (op 21) wait on a full-speed capture of HX Edit.
-- Block editing on the page (add, delete, move, change model).
-- MCP endpoint, setup/flash site, fallback-AP logic (the AP is simply always on).
+- Dual blocks (amp+cab, dual cab) show only the first model's params, and the page can't add them (MCP can, with `model2`).
+- No auth on `/mcp` or the page; LAN only.
+- Setup/flash site, fallback-AP logic (the AP is simply always on).
