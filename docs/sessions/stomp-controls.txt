@@ -1,0 +1,12 @@
+# Things done ON THE STOMP ITSELF while HX Edit is connected (so the bridge can show them live).
+# The footswitches are touch-sensitive: resting a foot or finger on one selects its block, and holding
+# one opens an "assign" prompt. Press and release quickly. If you don't know how to do a step, press s.
+open | Have HX Edit open with BASS: Woody Blue loaded
+fs comp | Press the footswitch that toggles Deluxe Comp (its label shows on the Stomp's scribble strip)
+fs comp again | Press it again to turn the comp back the way it was
+knob amp | Select the Woody Blue amp in HX Edit, then turn the Stomp's knob 1 (under the screen) a few clicks
+knob amp back | Turn it back
+tap | Tap the TAP footswitch 4 times at a different pace than before (the tempo has to change)
+tuner on | Open the tuner on the Stomp (usually: hold the TAP footswitch)
+tuner pluck | Pluck an open string a few times while the tuner is open
+tuner off | Close the tuner

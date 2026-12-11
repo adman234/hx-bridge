@@ -1,0 +1,1502 @@
+{
+ "0": {
+  "symbolicID": "HD2_AmpCali400Ch1",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "2": {
+  "symbolicID": "HD2_AmpCaliBass",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "4": {
+  "symbolicID": "HD2_AmpSVBeastBrt",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "5": {
+  "symbolicID": "HD2_AmpSVBeastNrm",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "6": {
+  "symbolicID": "HD2_AmpTucknGo",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "7": {
+  "symbolicID": "HD2_AmpA30FawnBrt",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "8": {
+  "symbolicID": "HD2_AmpA30FawnNrm",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "10": {
+  "symbolicID": "HD2_AmpBrit2204",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "11": {
+  "symbolicID": "HD2_AmpBritJ45Brt",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "12": {
+  "symbolicID": "HD2_AmpBritJ45Nrm",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "15": {
+  "symbolicID": "HD2_AmpBritPlexiBrt",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "16": {
+  "symbolicID": "HD2_AmpBritPlexiJump",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "17": {
+  "symbolicID": "HD2_AmpBritPlexiNrm",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "18": {
+  "symbolicID": "HD2_AmpCaliRectifire",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "21": {
+  "symbolicID": "HD2_AmpEssexA30",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "22": {
+  "symbolicID": "HD2_AmpGermanMahadeva",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "24": {
+  "symbolicID": "HD2_AmpInterstateZed",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "25": {
+  "symbolicID": "HD2_AmpJazzRivet120",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "29": {
+  "symbolicID": "HD2_AmpMailOrderTwin",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "31": {
+  "symbolicID": "HD2_AmpPVPanama",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "35": {
+  "symbolicID": "HD2_AmpSoupPro",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "39": {
+  "symbolicID": "HD2_AmpUSDeluxeNrm",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "40": {
+  "symbolicID": "HD2_AmpUSDeluxeVib",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "41": {
+  "symbolicID": "HD2_AmpUSDoubleNrm",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "42": {
+  "symbolicID": "HD2_AmpUSDoubleVib",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "44": {
+  "symbolicID": "HD2_AmpWhoWatt100",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "55": {
+  "symbolicID": "HD2_Cab2x12Interstate",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "64": {
+  "symbolicID": "HD2_Cab4X12CaliV30",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "65": {
+  "symbolicID": "HD2_Cab4x12Greenback20",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "66": {
+  "symbolicID": "HD2_Cab4x12Greenback25",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "74": {
+  "symbolicID": "HD2_Cab8x10SVBeast",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "83": {
+  "symbolicID": "HD2_DelayAdriaticDelay",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "84": {
+  "symbolicID": "HD2_DelayBucketBrigade",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "85": {
+  "symbolicID": "HD2_DelayDuckedDelay",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "86": {
+  "symbolicID": "HD2_DelayElephantMan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "87": {
+  "symbolicID": "HD2_DelayHarmonyDelay",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "88": {
+  "symbolicID": "HD2_DelayModChorusEcho",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "91": {
+  "symbolicID": "HD2_DelayPingPong",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "92": {
+  "symbolicID": "HD2_DelaySimpleDelay",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "94": {
+  "symbolicID": "HD2_DelayTransistorTape",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "95": {
+  "symbolicID": "HD2_DistArbitratorFuzz",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "96": {
+  "symbolicID": "HD2_DistCompulsiveDrive",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "98": {
+  "symbolicID": "HD2_DistIndustrialFuzz",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "100": {
+  "symbolicID": "HD2_DistMinotaur",
+  "seen": 12,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "101": {
+  "symbolicID": "HD2_DistScream808",
+  "seen": 6,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "102": {
+  "symbolicID": "HD2_DistTopSecretOD",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "105": {
+  "symbolicID": "HD2_DistValveDriver",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "106": {
+  "symbolicID": "HD2_DistVerminDist",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "119": {
+  "symbolicID": "HD2_CompressorDeluxeComp",
+  "seen": 22,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "120": {
+  "symbolicID": "HD2_CompressorLAStudioComp",
+  "seen": 33,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "121": {
+  "symbolicID": "HD2_CompressorRedSqueeze",
+  "seen": 8,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "122": {
+  "symbolicID": "HD2_GateHardGate",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "123": {
+  "symbolicID": "HD2_GateNoiseGate",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "124": {
+  "symbolicID": "HD2_CompressorDeluxeComp",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "129": {
+  "symbolicID": "HD2_EQGraphic10Band",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "130": {
+  "symbolicID": "HD2_EQLowCutHighCut",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "131": {
+  "symbolicID": "HD2_EQParametric",
+  "seen": 16,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "132": {
+  "symbolicID": "HD2_EQSimple3Band",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "134": {
+  "symbolicID": "HD2_EQLowCutHighCut",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "135": {
+  "symbolicID": "HD2_EQParametric",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "136": {
+  "symbolicID": "HD2_EQSimple3Band",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "141": {
+  "symbolicID": "HD2_FXLoopMono1",
+  "seen": 7,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "149": {
+  "symbolicID": "HD2_ImpulseResponse1024",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "165": {
+  "symbolicID": "HD2_Chorus70sChorus",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "166": {
+  "symbolicID": "HD2_Chorus",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "167": {
+  "symbolicID": "HD2_ChorusTrinityChorus",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "169": {
+  "symbolicID": "HD2_FlangerGrayFlanger",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "170": {
+  "symbolicID": "HD2_FlangerHarmonicFlanger",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "172": {
+  "symbolicID": "HD2_PhaserUbiquitousVibe",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "178": {
+  "symbolicID": "HD2_Tremolo60sBiasTrem",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "179": {
+  "symbolicID": "HD2_TremoloOpticalTrem",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "182": {
+  "symbolicID": "HD2_PitchPitchWham",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "231": {
+  "symbolicID": "HD2_PreampVintagePre",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "238": {
+  "symbolicID": "HD2_Reverb63Spring",
+  "seen": 12,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "239": {
+  "symbolicID": "HD2_ReverbCave",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "240": {
+  "symbolicID": "HD2_ReverbChamber",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "242": {
+  "symbolicID": "HD2_ReverbEcho",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "243": {
+  "symbolicID": "HD2_ReverbHall",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "244": {
+  "symbolicID": "HD2_ReverbOcto",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "245": {
+  "symbolicID": "HD2_ReverbParticle",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "246": {
+  "symbolicID": "HD2_ReverbPlate",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "247": {
+  "symbolicID": "HD2_ReverbRoom",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "248": {
+  "symbolicID": "HD2_ReverbSpring",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "250": {
+  "symbolicID": "HD2_SendMono1",
+  "seen": 7,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "260": {
+  "symbolicID": "HD2_VolPanGain",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "261": {
+  "symbolicID": "HD2_VolPanVol",
+  "seen": 54,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "264": {
+  "symbolicID": "HD2_VolPanVol",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "266": {
+  "symbolicID": "HD2_WahChrome",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "267": {
+  "symbolicID": "HD2_WahColorful",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "268": {
+  "symbolicID": "HD2_WahConductor",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "269": {
+  "symbolicID": "HD2_WahFassel",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "270": {
+  "symbolicID": "HD2_WahTeardrop310",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "271": {
+  "symbolicID": "HD2_WahThroaty",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "272": {
+  "symbolicID": "HD2_WahUKWah846",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "273": {
+  "symbolicID": "HD2_WahVettaWah",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "274": {
+  "symbolicID": "HD2_WahWeeper",
+  "seen": 9,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "286": {
+  "symbolicID": "HD2_DelayReverseDelay",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "287": {
+  "symbolicID": "HD2_DelayDualDelay",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "288": {
+  "symbolicID": "HD2_DistKWB",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "290": {
+  "symbolicID": "HD2_DistBitcrusher",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "291": {
+  "symbolicID": "HD2_DistBitcrusher",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "293": {
+  "symbolicID": "HD2_TremoloTremolo",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "295": {
+  "symbolicID": "HD2_PhaserDeluxePhaser",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "299": {
+  "symbolicID": "HD2_PitchDualPitch",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "300": {
+  "symbolicID": "HD2_FilterAutoFilter",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "302": {
+  "symbolicID": "HD2_DistTeemah",
+  "seen": 7,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "306": {
+  "symbolicID": "HD2_AmpMatchstickCh1",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "319": {
+  "symbolicID": "HD2_TremoloHarmonic",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "323": {
+  "symbolicID": "HD2_CaliQ",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "332": {
+  "symbolicID": "HD2_DelayVintageDigitalV2",
+  "seen": 6,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "334": {
+  "symbolicID": "HD2_DelayPitch",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "335": {
+  "symbolicID": "HD2_AmpArchetypeClean",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "336": {
+  "symbolicID": "HD2_AmpArchetypeLead",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "339": {
+  "symbolicID": "HD2_AmpLine6Litigator",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "340": {
+  "symbolicID": "HD2_DistStuporOD",
+  "seen": 6,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "343": {
+  "symbolicID": "HD2_AmpDelSol300",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "348": {
+  "symbolicID": "HD2_DelaySwellVintageDigital",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "349": {
+  "symbolicID": "HD2_AmpLine6Badonk",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "350": {
+  "symbolicID": "HD2_AmpWoodyBlue",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "351": {
+  "symbolicID": "HD2_DistObsidian7000",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "357": {
+  "symbolicID": "HD2_Cab1x12DelSol",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "360": {
+  "symbolicID": "HD2_Cab1x18DelSol",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "363": {
+  "symbolicID": "HD2_AmpBusyOneCh1",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "366": {
+  "symbolicID": "HD2_Cab1x18WoodyBlue",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "369": {
+  "symbolicID": "HD2_DistClawthornDrive",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "384": {
+  "symbolicID": "HD2_AmpDerailedIngrid",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "386": {
+  "symbolicID": "HD2_DistThrifterFuzz",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "388": {
+  "symbolicID": "HD2_DistKinkyBoost",
+  "seen": 8,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "389": {
+  "symbolicID": "HD2_DistKinkyBoost",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "395": {
+  "symbolicID": "HD2_DelayCosmosEcho",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "402": {
+  "symbolicID": "HD2_DL4DigDelay",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "414": {
+  "symbolicID": "HD2_DM4BassOctaver",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "421": {
+  "symbolicID": "HD2_DM4FacialFuzz",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "431": {
+  "symbolicID": "HD2_DM4Screamer",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "433": {
+  "symbolicID": "HD2_DM4TubeComp",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "434": {
+  "symbolicID": "HD2_DM4TubeDrive",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "439": {
+  "symbolicID": "HD2_FM4Growler",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "440": {
+  "symbolicID": "HD2_FM4ObiWah",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "447": {
+  "symbolicID": "HD2_FM4SynthString",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "449": {
+  "symbolicID": "HD2_FM4TronDown",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "472": {
+  "symbolicID": "HD2_MM4ScriptPhase",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "474": {
+  "symbolicID": "HD2_MM4UVibe",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "476": {
+  "symbolicID": "HD2_CompressorKinkyComp",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "477": {
+  "symbolicID": "HD2_CompressorKinkyComp",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "484": {
+  "symbolicID": "HD2_AmpCartographer",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "486": {
+  "symbolicID": "HD2_AmpAgua51",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "489": {
+  "symbolicID": "HD2_DelayMultiPass",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "491": {
+  "symbolicID": "HD2_ReverbGlitz",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "492": {
+  "symbolicID": "HD2_ReverbGanymede",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "493": {
+  "symbolicID": "HD2_ReverbSearchlights",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "495": {
+  "symbolicID": "HD2_ReverbDoubleTank",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "496": {
+  "symbolicID": "HD2_ReverbGanymede",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "497": {
+  "symbolicID": "HD2_ReverbPlateaux",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "498": {
+  "symbolicID": "HD2_ReverbPlateaux",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "500": {
+  "symbolicID": "HD2_AmpPlacaterDirty",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "501": {
+  "symbolicID": "HD2_PreampPlacaterDirty",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "510": {
+  "symbolicID": "HD2_DistDerangedMaster",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "511": {
+  "symbolicID": "HD2_DistDerangedMaster",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "512": {
+  "symbolicID": "HD2_AmpPlacaterClean",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "514": {
+  "symbolicID": "HD2_AmpCaliTexasCh1",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "519": {
+  "symbolicID": "HD2_AmpSVT4Pro",
+  "seen": 6,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "521": {
+  "symbolicID": "HD2_DistAmpegScramblerOD",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "523": {
+  "symbolicID": "HD2_DistZeroAmpBassDI",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "525": {
+  "symbolicID": "HD2_DistDhyanaDrive",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "527": {
+  "symbolicID": "HD2_EQLowShelfHighShelf",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "547": {
+  "symbolicID": "HD2_DistHeirApparent",
+  "seen": 5,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "557": {
+  "symbolicID": "HD2_CompressorRochesterComp",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "564": {
+  "symbolicID": "HD2_DistLegendaryDrive",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "566": {
+  "symbolicID": "HD2_DistRamsHead",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "573": {
+  "symbolicID": "L6SPB_PolyPitch",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "582": {
+  "symbolicID": "HD2_DistHorizonDrive",
+  "seen": 7,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "584": {
+  "symbolicID": "HD2_DistSwedishChainsaw",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "591": {
+  "symbolicID": "HD2_AmpUSPrincess",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "597": {
+  "symbolicID": "HD2_GateHorizonGate",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "601": {
+  "symbolicID": "HD2_AmpDasBenzinMega",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "603": {
+  "symbolicID": "HD2_RetroReel",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "604": {
+  "symbolicID": "HD2_RetroReel",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "607": {
+  "symbolicID": "HD2_ReverbHxSpring",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "608": {
+  "symbolicID": "HD2_ReverbHxSpring",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "610": {
+  "symbolicID": "VIC_ReverbRotating",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "611": {
+  "symbolicID": "VIC_ReverbRotating",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "618": {
+  "symbolicID": "HD2_AmpMandarinRocker",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "620": {
+  "symbolicID": "VIC_PitchTwelveString",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "621": {
+  "symbolicID": "HD2_DistRatatouilleDist",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "632": {
+  "symbolicID": "HD2_DelayCrissCross",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "633": {
+  "symbolicID": "VIC_DelayStutterEdit",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "636": {
+  "symbolicID": "VIC_DynPlate",
+  "seen": 6,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "650": {
+  "symbolicID": "SynthString",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "651": {
+  "symbolicID": "HD2_CompressorOptoComp",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "654": {
+  "symbolicID": "HD2_ChorusAmpegLiquifier",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "656": {
+  "symbolicID": "VIC_ReverbDynRoom",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "657": {
+  "symbolicID": "VIC_ReverbDynRoom",
+  "seen": 6,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "667": {
+  "symbolicID": "HD2_AmpMoonJump",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "669": {
+  "symbolicID": "HD2_AmpLine6Oblivion",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "670": {
+  "symbolicID": "HD2_AmpLine6Kinetic",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "672": {
+  "symbolicID": "HD2_AmpLine6Clarity",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "675": {
+  "symbolicID": "HD2_DistVitalDist",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "679": {
+  "symbolicID": "HD2_DistPillars",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "682": {
+  "symbolicID": "HD2_AmpPVVitriolLead",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "687": {
+  "symbolicID": "HD2_CabMicIr_2x12JazzRivet",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "690": {
+  "symbolicID": "HD2_CabMicIr_4x121960AT75",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "693": {
+  "symbolicID": "HD2_CabMicIr_4x12CaliV30",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "710": {
+  "symbolicID": "HD2_CabMicIr_2x12DoubleC12N",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "712": {
+  "symbolicID": "VIC_ReverbDynAmbience",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "713": {
+  "symbolicID": "VIC_ReverbDynAmbience",
+  "seen": 22,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "714": {
+  "symbolicID": "HD2_CabMicIr_4x12Greenback25",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "716": {
+  "symbolicID": "HD2_CabMicIr_8x10SVTAV",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "719": {
+  "symbolicID": "HD2_CabMicIr_1x15AmpegB15",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "721": {
+  "symbolicID": "HD2_CabMicIr_1x10USPrincessWithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "723": {
+  "symbolicID": "HD2_CabMicIr_1x12USDeluxeWithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "724": {
+  "symbolicID": "HD2_CabMicIr_2x12BlueBellWithPan",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "725": {
+  "symbolicID": "HD2_CabMicIr_2x12DoubleC12NWithPan",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "726": {
+  "symbolicID": "HD2_CabMicIr_2x12JazzRivetWithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "728": {
+  "symbolicID": "HD2_CabMicIr_2x12MandarinWithPan",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "730": {
+  "symbolicID": "HD2_CabMicIr_4x121960AT75WithPan",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "731": {
+  "symbolicID": "HD2_CabMicIr_4x12BlackbackH30WithPan",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "733": {
+  "symbolicID": "HD2_CabMicIr_4x12CaliV30WithPan",
+  "seen": 9,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "734": {
+  "symbolicID": "HD2_CabMicIr_4x12Greenback25WithPan",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "735": {
+  "symbolicID": "HD2_CabMicIr_4x12MandarinWithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "736": {
+  "symbolicID": "HD2_CabMicIr_4x12MOONT75WithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "738": {
+  "symbolicID": "HD2_CabMicIr_4x12UberV30WithPan",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "739": {
+  "symbolicID": "HD2_CabMicIr_4x12XXLV30WithPan",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "741": {
+  "symbolicID": "HD2_CabMicIr_2x15BruteWithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "742": {
+  "symbolicID": "HD2_CabMicIr_4x10GardenWithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "743": {
+  "symbolicID": "HD2_CabMicIr_8x10SVTAVWithPan",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "752": {
+  "symbolicID": "HD2_CabMicIr_4x10AmpegPro",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "756": {
+  "symbolicID": "HD2_CabMicIr_1x12Epicenter",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "759": {
+  "symbolicID": "HD2_CabMicIr_2x12SilverBellWithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "760": {
+  "symbolicID": "HD2_AmpAguaSledge",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "762": {
+  "symbolicID": "HD2_AmpLine6Elmsley",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "774": {
+  "symbolicID": "HD2_CabMicIr_1x12OpenCast",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "775": {
+  "symbolicID": "HD2_CabMicIr_1x12OpenCastWithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "778": {
+  "symbolicID": "HD2_AmpGSG100",
+  "seen": 3,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "780": {
+  "symbolicID": "VIC_ReverbDynBloom",
+  "seen": 4,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "782": {
+  "symbolicID": "HD2_DistPrizeDrive",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "784": {
+  "symbolicID": "HD2_AmpUSDripmanNorm",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "786": {
+  "symbolicID": "VIC_FeedbackSim",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "787": {
+  "symbolicID": "HD2_AmpBrit2203",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "789": {
+  "symbolicID": "HD2_AmpMandarinBass200",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "791": {
+  "symbolicID": "HD2_CabMicIr_4x12Greenback30",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "792": {
+  "symbolicID": "HD2_CabMicIr_4x12Greenback30WithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "799": {
+  "symbolicID": "HD2_DistRegalBassDI",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "806": {
+  "symbolicID": "HD2_CabMicIr_2x15USDripmanWithPan",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "811": {
+  "symbolicID": "HD2_CabMicIr_4x10USSuper",
+  "seen": 2,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "815": {
+  "symbolicID": "HD2_AmpUSSuperNorm",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "817": {
+  "symbolicID": "HD2_AmpUSSuperVib",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "819": {
+  "symbolicID": "HD2_AmpGermanXtraBlue",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "821": {
+  "symbolicID": "HD2_AmpGermanXtraRed",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "823": {
+  "symbolicID": "HD2_AmpEVPanamaRed",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ },
+ "825": {
+  "symbolicID": "HD2_AmpEVPanamaBlue",
+  "seen": 1,
+  "guessed": false,
+  "conflicts": {}
+ }
+}

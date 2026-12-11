@@ -1,0 +1,13 @@
+# Signal-chain editing. Preset: Guitar Wah Pedal (3rd preset). Blocks: Simple Delay (off), Industrial Fuzz, Vetta Wah.
+# Nothing gets saved: the last step throws the changes away.
+# Format: label | what to do
+open | Have HX Edit open and connected, with Guitar Wah Pedal loaded
+delay on | Click the Simple Delay block's power button to turn it ON
+delay off | Turn the Simple Delay block OFF again
+add block | Click an EMPTY block spot in the signal chain and pick any effect (e.g. Modulation > Chorus)
+change model | With that new block selected, change its model to a different one in the same category
+move block | Drag the new block to a different position in the chain
+delete block | Delete the new block (select it, press Delete or right-click > Clear)
+path b | If HX Edit lets you, drag the Industrial Fuzz down onto the lower (parallel) path; otherwise press s
+path b undo | Drag it back to the top path (or s to skip)
+discard | Re-select Guitar Wah Pedal in the preset list to throw away the changes (say No if it asks to save)

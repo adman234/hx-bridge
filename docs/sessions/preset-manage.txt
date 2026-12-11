@@ -1,0 +1,12 @@
+# Preset management, using slot 13 (the 14th preset), which holds the spare copy of BASS: Woody Blue
+# from the import test. Everything else is left alone. Make sure you have an HX Edit backup first.
+open | Have HX Edit open and connected
+select scratch | Select the 14th preset (the copy of BASS: Woody Blue)
+rename | Rename it to CLAUDE TEST
+edit | Turn its Chorus block on
+save | Save the preset (Ctrl+S or the Save button)
+copy | Right-click CLAUDE TEST > Copy
+paste | Right-click CLAUDE TEST again > Paste (pastes onto itself; s if HX Edit won't allow it)
+swap | Drag CLAUDE TEST one slot down to swap it with its neighbour (s if HX Edit doesn't allow it)
+swap back | Drag it back to the 14th slot (or s)
+clear | Right-click CLAUDE TEST > Clear (or Delete) so the slot is empty

@@ -1,0 +1,269 @@
+# Protocol notes (HX Stomp XL, HX Edit 3.82)
+
+What the captures show, on top of OpenHX's `ref/openhx/docs/protocol/`. Each finding names the capture it came from.
+
+## USB layout (capture `20261211-053302-pipeline-test`, high speed)
+
+| Interface | Kind | Endpoints |
+|---|---|---|
+| 0 | vendor (HX Edit) | bulk OUT `0x01`, bulk IN `0x81`, 512 B |
+| 1–3 | USB Audio 2.0 | iso OUT `0x03`, iso IN `0x83`, 224 B |
+| 4 | USB MIDI | bulk OUT `0x02`, bulk IN `0x82`, 512 B |
+| 5 | HID | interrupt IN `0x84`, 8 B, polled about every 8 ms, 2-byte report (`00 00` when idle) |
+
+## Full speed (XIAO ESP32-S3 as host, `firmware/fs-test`, 2026-12-11)
+
+**The Stomp XL works at full speed.** It enumerates as `LINE 6 / HX Stomp XL`, 0E41:4253, and the configuration shrinks to **one interface**: if0 vendor FF/00/00 with bulk 0x81/0x01 at **64 B** max packet. There is no audio, MIDI or HID at full speed, so the bridge gets preset-change events from the 1002 notifications instead of USB MIDI. OpenHX's handshake and both session opens all got correct replies.
+
+Over the XIAO, the full preset list (128 presets, 3,768 bytes) arrives in about 0.6 s, and preset select (op 20) is acknowledged. In this stream the device encodes integer keys as uint16 (`CD 00 6D` for 109), so parsers must accept any msgpack integer width.
+
+**The live channels work at full speed too.** `firmware/fs-test` opens 1080 (resource 6) and 1002 (resource 4) with a generic driver. Op 23 (current preset), op 22 (the 3.5 KB preset blob, chunked) and op 76 (Global EQ) all answered correctly.
+
+**Framing rules (worked out from the connect capture and confirmed on hardware):**
+- Each side numbers the packets it sends with its own seq: 0 for the handshake, then 2, 3, 4, …
+- Every packet's `arg` is the other side's byte count: the host sends `0x1000 + bytes received`, where bytes received counts `L - 8` (everything after the 16-byte header) over all of the device's packets on that channel. The device's arg is `0x0200 + bytes it received from the host`. OpenHX's "offsets" (`0x1009`, `0x1138 + n*0x100`) are just this counter.
+- `cmd 0x0C` = data + ack in one packet (0x04 | 0x08). HX Edit uses it when it has a reply to acknowledge. Sending a separate `0x08` ack after every device data packet, then requests as `0x04`, works just as well.
+- The channel open body is `01 00 <res> 00 | 01 00 00 00 | <res>`, and the device answers with a 1-byte message `<res>`.
+- The op 22 blob comes back as a MessagePack **str16** (`DA`), not bin.
+- **Notifications work at full speed** (2026-12-11, with Adam using the Stomp): preset changes (8 … 4 with tempo/setting 22s, 39 and 28), knob turns (30 on block 5, param 0, stepping 8→5→9), footswitch block toggles (39 + 49) and settings 132/21 all arrived on 1002. Event 41 (footswitch + LED colour) did not appear this time; check whether it needs HX Edit's op 33 or a subscription.
+- **Keepalive is required.** Send `cmd 0x10`, L 8, the next seq, `arg = 0x1000 + rx`, about once a second on every open channel (as HX Edit does). Without it the Stomp dropped the channel within about 70 s; with it the channel still answered after 40 s idle.
+
+- **Closing a channel:** `cmd 0x02` with the normal `00 18` magic, L 8, the next seq and the usual byte-counter arg; the device echoes a header-only `cmd 0x02`. HX Edit closes all three channels when it quits (capture `20261211-054335-connect`, section "close hx edit"), and closes and reopens 1001 once during its connect. **Close before the host restarts.** The bridge restarting with its channels still open (VBUS stays up, so the Stomp only sees a bus reset) left the Stomp answering nothing on the vendor interface in about 2 of 5 restarts: no handshake reply, no close echo for any seq. Only a USB replug cleared it. With a close before every planned restart, 5 of 5 came back at once (2026-12-11, `firmware/bridge`).
+- `cmd 0x18` (0x10 | 0x08) shows up now and then in both directions in HX Edit's captures; meaning unknown, the bridge doesn't send it.
+
+One difference: the reply to "open stream" (seq 7) is a header-only `cmd 0x08` ack at full speed. The first data packet, which holds the total length, comes back as the reply to the first chunk request. Each device packet still arrives as one transfer (a short packet ends it), so the 16-byte header framing is unchanged.
+
+## Idle HX Edit session: three channels and keepalives (capture `20261211-054246-hxedit-idle`)
+
+While HX Edit sits connected and idle, it keeps three logical channels open. Each one exchanges a 16-byte `cmd 0x10` packet about once per second in each direction:
+
+| Host addr | Device addr | Host → device arg | Device → host arg |
+|---|---|---|---|
+| `0x1001` | `0x03EF` | `0x1F47` | `0x0265` |
+| `0x1002` | `0x03F0` | `0x1009` | `0x0209` |
+| `0x1080` | `0x03ED` | `0x1F15` | `0x02C1` |
+
+- Header layout, little-endian: `len u16 | magic 00 18 | src u16 | dst u16 | 00 | seq u8 | 00 | cmd u8 | arg u32`. Here `len` is 8, meaning the bytes after the first 8.
+- Each direction of each channel has its own `seq` counter, incremented by 1 per packet.
+- The `cmd 0x10` packets look like acks or keepalives. The `arg` stays constant while idle, so it may be a window or offset value. This needs confirming in the connect capture.
+- OpenHX uses only channel `0x1001 → 0x03EF`. (See the connect section below for what each channel is for.)
+
+## HX Edit connect sequence (capture `20261211-054335-connect`, fw `v3.71-32-g1039661`)
+
+`tools/decode.py` now reassembles multi-packet messages and writes `messages.txt`, which holds just the request/response conversation.
+
+### Packet framing (all channels)
+
+`len u16 | magic (00 28 for the channel-open packet, else 00 18) | src u16 | dst u16 | 00 | seq u8 | 00 | cmd u8 | arg u32 | ...`
+
+- `cmd 0x02` opens a channel (the 20-byte packet with magic `0028`, as in OpenHX's HANDSHAKE). Each channel is opened separately.
+- `cmd 0x04` and `cmd 0x0C` carry data. Bytes 16–17 are `01 00` for a request and `00 00` for a reply. Bytes 18–19 are the channel's resource id. Bytes 20–23 are the payload length, and the payload starts at byte 24.
+- **Long messages are chunked.** The first packet holds the total length at 20–23 and payload from 24. Each following packet (`cmd 0x04`, normally 272 B) carries 256 more payload bytes from byte 16. The receiver acks each chunk with a 16-byte `cmd 0x08` whose `arg` grows by `0x100` each time.
+- `cmd 0x10` is the keepalive/ack described above.
+- The meaning of the `arg` field is still unclear. It changes with the bytes transferred, so it looks like a running offset or ack counter.
+
+### Channels and resource ids
+
+| Channel | Resource id (first data packet) | Used for |
+|---|---|---|
+| `1001↔03EF` | 5 (reply carries `P36Main`), then 2 | OpenHX's channel: setlists, preset list, IR list |
+| `1080↔03ED` | 6 | **Live preset/editor channel**: current preset, global EQ, settings |
+| `1002↔03F0` | 4 | Opened but idle during connect. Probably notifications. |
+
+### Messages (MessagePack envelope: `102` tx id, `100` opcode, `101` args → `103` status, `104` result)
+
+| Ch | Op | Args | Result | Meaning (best guess) |
+|---|---|---|---|---|
+| 1080 | 76 | `{}` | `{63: true, 55: [110, .707, 0, 2000, .707, 0, 8000, .707, 0, 19.9, 20100]}` | Global EQ: on, 3 bands of (freq, Q, gain), low cut, high cut |
+| 1080 | 24 | `{118: n}` | `{118: n, 119: value}` | **Read global setting n.** Seen: 128→0, 14→2, 73→1, 136→0, 27→false, 15→40.0 |
+| 1080 | 23 | — | `{107: setlist, 108: slot, 109: name, 117: false, 83: [5916, 0], 92: 0}` | Current preset: setlist 0, slot 0, "BASS: Woody Blue"; 117 is probably "edited" |
+| 1080 | 22 | — | `104` = a 3,542-byte binary string | **The whole current preset** (format below) |
+| 1080 | 99 | `{}` | `{63: false}` | Unknown on/off state (looper? tuner?) |
+| 1001 | 254 | `{}` | null | Session open (as in OpenHX) |
+| 1001 | 0 | — | `[{0: "PRESETS"}]` | Setlist names |
+| 1001 | 1 | `{107: 0, 101: 2}` | `[{slot: {109: name, 123, 124, 125}}, ...]` | Preset list for a setlist. Empty slots are left out. |
+| 1001 | 112 | — | null | Unknown |
+| 1001 | 13 | `{101: 2}` | `[{112: idx, 109: "E120 Fixed", 104: md5, ...}]` | **IR list** (name and hash per IR) |
+
+### Preset blob (op 22), decoded by `tools/blob.py`
+
+The blob is: msgpack str `"l6-helix\0"` + msgpack str16 holding 12 × u32 LE offsets (an index) + **one MessagePack map** at byte 61:
+
+| Key | Content |
+|---|---|
+| 7 | Device: `36: "P36"` (product code), `37: "v3.71-..."` (firmware) |
+| 0 | **Signal chain**: `22` is a list of slots, where `19` = slot type (0 input, 6 block, 1 output, 2 split, 3 merge, 8 empty) and `20` = slot data. For a block, `20.24.25` = **numeric model id**, `20.10` = **enabled**, `20.11.4` = **parameter values by position**, and `20.9` is the channel/stereo flags |
+| 3 | Block display info: name ("Simple Pitch", "Thrifter Fuzz", "1x18 Woody Blue", "Deluxe Comp", "Chorus", "Simple EQ", ...) and an id field |
+| 10 | Snapshots (about 2 KB): per-snapshot block states and parameter values |
+| 2 | Controller/footswitch assignments, it seems (all zeros in this preset) |
+| 5 | Preset-wide values: `16: 120.0` = tempo, plus others |
+| 4 | 13 nulls (unknown, maybe snapshot names) |
+| 1, 6 | Small or unknown |
+
+## Control commands (captures `20261211-054727-preset-nav`, `20261211-055035-params`)
+
+All of these go on the live channel `1080→03ED`, inside the normal envelope (`100` op, `101` args).
+
+| Op | Args | Effect |
+|---|---|---|
+| 20 | `{107: setlist, 108: slot}` | **Load a preset.** The reply has status 1 (async). Completion arrives as notification 20 (below). |
+| 88 | `{92: n}` | **Select snapshot** n (0-based) |
+| 78 | `{98: block, 26: 0}` | Select (focus) a block, i.e. the cursor |
+| 30 | `{98: block, 29: true, 26: 0, 28: param, 119: value}` | **Set a parameter.** `28` is the index in the block's value list. The reply echoes the args. Dragging a knob sends about 60 of these per second. |
+| 30 | `{98: block, 29: false, 26: 0, 28: 0, 119: int}` | `29: false` seems to address the block's special "@" params. Here it set the cab's `@mic` (the last item in the value list; `11.2` counts it, `11.3` doesn't). |
+| 41 | `{98: block, 59: bool}` | **Turn a block on or off** |
+| 23, 22 | — | HX Edit re-reads the preset name and blob after every preset or snapshot change |
+
+`98` (block) is the **index into the preset's signal-chain list** (key `0.22`): input = 0, then the blocks in order. `26` is always 0 so far. It may select the A/B part of a dual block, or the DSP.
+
+On channel `1001→03EF`:
+
+| Op | Args | Effect |
+|---|---|---|
+| 4 | `{107: setlist, 108: slot, 101: 2}` | **Read any stored preset's blob without loading it** (HX Edit's export). It's wrapped in op 255 … op 254, which look like begin/end of an exclusive section. |
+
+## Preset write, export and model change (capture `20261211-055921-import-export`)
+
+| Ch | Op | Args | Effect |
+|---|---|---|---|
+| 1001 | 255 / 254 | `{}` | **Begin / end** an exclusive storage section. It brackets every op 4 and op 8 sequence. |
+| 1001 | 4 | `{107, 108, 101: 2}` | Read a stored preset blob. A setlist export (`.hls`) does this for all 128 slots in about 2.4 s. |
+| 1001 | 8 | `{107: setlist, 108: slot, 109: name, 123: false, 124: false, 125: 0, 110: <blob>}` | **Write a whole preset into a slot** (HX Edit's Import). Status 1 (async); notification 6 `{107, 108, 109}`, then notification 1 `{102: tx, 103: 0}` when it's stored. Afterwards HX Edit re-reads the list with op 1. The blob written was 3,702 B, against 3,542 B when the same preset was read. The difference still needs checking before the bridge writes presets. |
+| 1080 | 40 | `{98: block, 100: {23: false, 25: model id, 26: -1}}` | **Change a block's model.** The reply holds the new block's full slot data, including default params and IR hash `27`. Followed by notifications 49, 31 `{98, 70, 79}` and 49. |
+| 1080 | 33 | `{102: 6}` | Reads controller/footswitch assignment info, it seems (the reply lists assignable items, e.g. "Impulse Response") |
+| 1001 | 109 | `{64: model id, 106: false}` | Unknown. Sent after a model change; maybe "recently used" or favourites. |
+
+**Careful:** this capture's "import" wrote BASS: Woody Blue into **setlist 0 slot 13** (it held a v3.02 template preset before), and the "clear" step was skipped.
+
+## Signal-chain editing (capture `20261211-061132-blocks`, preset Guitar Wah Pedal)
+
+All on the live channel `1080→03ED`, editing the **current preset's edit buffer** (nothing is stored until a save):
+
+| Op | Args | Effect |
+|---|---|---|
+| 39 | `{98: slot, 99: {19: 6, 20: {24: {23: false, 25: model, 26: -1}, 9: 1, 10: true}}}` | **Add a block** of the given model in an empty slot. The reply has the full block with default params. Notification 49 `{121: 10, 106: {98}}`. |
+| 40 | `{98: slot, 100: {23: false, 25: model, 26: -1}}` | **Change a block's model** (seen with id 683, so ids go past 681) |
+| 28 | `{98: slot}` | **Delete a block.** Notification 49 `{121: 14}`. |
+| 43 | `{75: from slot, 76: to slot}` | **Move a block** to another slot. Moving slot 4 → 14 put it on the lower (B) path; 14 → 4 moved it back. Notifications 49 `{121: 13}` and 26 (path/split layout). |
+| 21 | `{110: <preset blob>}` | **Replace the whole edit buffer with a blob.** HX Edit used this for a drag within the top path, which is why another block moved too. Async: status 1, then notification 20 when done, then 34, 39, 31 and 21. **Useful for the AI agent: build a whole preset and preview it live without saving.** |
+
+Slot numbers: the top path is slots 1–8, the lower path starts at 14 (key `0.22` has 8 empty type-8 slots for path B after the split at 10). Notification 49's `121` seems to name the kind of change (17 = on/off, 10 = block added/replaced, 14 = deleted, 13 = moved, 47 = model changed).
+
+Discarding edits: there is no "revert" command. HX Edit reloads a preset (op 20) and the edits are dropped. `117` in op 23's reply stays false even while edited, so the "edited" flag is somewhere else.
+
+## Actions on the Stomp itself (capture `20261211-061352-stomp-controls`, BASS: Woody Blue)
+
+Everything shows up as notifications on `03F0→1002`; HX Edit only reacts.
+
+| Event | Payload | Meaning |
+|---|---|---|
+| 39 | `{98: slot, 26: 0}` | Block focus moved. Touching a footswitch (it's touch-sensitive) or scrolling sends this before the press. |
+| 41 | `{70: footswitch, 63: on, 66: LED colour}` | **Footswitch pressed.** It's followed by 49 `{121: 17, 106: {98, 59}}` for the block it toggled. Colour is 0xRRGGBB (e.g. 8716032 = 0x850000 when on, 527360 = 0x080C00 when off; dim = off). |
+| 22 | `{118: 132, 119: bool}`, `{118: 21, 119: 0/1}` | Toggled by footswitch/menu actions; meaning still unknown (perhaps a screen or footswitch-page state) |
+| 22 | `{121: 26, 106: {63: bool}}` | **Tuner** opened (`63: false`) or closed (`true`). While it's open, a burst of payloads the decoder shows as `null`; probably tuner pitch data in another format, still to decode. |
+
+After every footswitch event HX Edit sends op 33 `{102: n}` and gets the footswitch's assignment: `{67: [{59: on, 66: colour, 69: {109: block name, 98: slot, …}}]}`. So **op 33 = read footswitch n**, and footswitch n+1 ↔ `102: n`.
+
+Not captured: tap tempo (no notification at all, maybe only the tempo setting 16 changes when the tempo actually changes), knob 1 on an amp (only block focus events appeared, so the knob probably wasn't turned on the parameter page), and snapshot selection on the Stomp (skipped).
+
+## Snapshots (capture `20261211-062012-snapshots`, BASS: Woody Blue)
+
+| Op | Args | Effect | Notification |
+|---|---|---|---|
+| 88 | `{92: n}` | Select snapshot n (0-based) | 42 `{92}` start, 23, 49 for each block whose on/off differs, 46 `{92}` end |
+| 89 | `{92: n, 109: "NAME\0"}` | **Rename snapshot** n | 43 `{92, 109}` |
+| 90 | `{}` | **Copy the current snapshot** to the clipboard (on the device) | 44 `{92, 93}` |
+| 91 | `{}` | **Paste into the current snapshot** | 44, then a full snapshot change (42 … 46) |
+| 30 | (as usual) | A parameter edited while a snapshot is selected goes to that snapshot when the parameter is snapshot-controlled | — |
+
+After every snapshot change HX Edit reads global setting 73 (value 1), probably the "Snapshot edits: recall/discard" preference. Snapshot names, block states and per-snapshot values live in preset key `10`.
+
+## Global settings and assignments (capture `20261211-063343-settings`)
+
+| Ch | Op | Args | Effect |
+|---|---|---|---|
+| 1080 | 24 | `{118: id}` | Read a global setting → `{118, 119 value}` |
+| 1080 | 25 | `{118: id, 119: value}` | **Write a global setting.** Echoed as notification 22. |
+| 1080 | 76 | `{}` | Read Global EQ → `{63: enabled, 55: [lowFreq, lowQ, lowGain, midFreq, midQ, midGain, highFreq, highQ, highGain, lowCut, highCut]}` |
+| 1080 | 56 | `{98: block, 102: footswitch}` | **Assign a block's on/off to a footswitch.** Notifications 33 `{98, 70: old fs}` and 31 `{98, 70: new fs, 79: true}`. |
+| 1080 | 37 | `{98: block, 95: ?, 96: ?, 74: 0, 71: controller}` | **Controller assign** for a block parameter; `71: 0` clears it. The reply holds the assignment (`0`, `1` controller, `4`, `5` block, `9`, `10` min/max?, `11`). Notification 34. |
+| 1001 | 6 | `{107, 108, 109: name}` | Probably **rename a stored preset**: sent during the tempo step with the unchanged name. The stored Woody Blue blob is byte-identical before and after, so it didn't save the edits. Notification 6, then 1 (done). |
+
+Global setting ids seen: 15 (40.0), 16 tempo, 21, 27, 28 current preset, 73 (snapshot edits?), 95, 96 (the toggle changed in this session), 129–131, 132, 136, 190 Global EQ low freq, 192 low gain, 199 low cut (so 190–200 are probably the 11 Global EQ values in order), 201, 202. A Global EQ drag sends op 25 about 4 times a second.
+
+## Preset management (capture `20261211-065307-preset-manage`, slot 13)
+
+| Ch | Op | Args | Effect |
+|---|---|---|---|
+| 1001 | 6 | `{107, 108, 109: name}` | **Rename a stored preset** (confirmed). Status 1, then notifications 1 and 6. |
+| 1080 | 71 | `{107, 108, 109: name}` | **Save the edit buffer** into a slot under a name (Ctrl+S). Notification 5 `{107, 108, 116: u32 checksum}`, then 6. |
+| 1001 | 8 | `{107, 108, 109, 123, 124, 125, 110: blob}` | Write a blob into a slot. HX Edit's Paste is a read (op 4) followed by this. |
+| 1001 | 2 | `{107: setlist, 110: <msgpack list>, 101: 2}` | **Reorder the setlist.** The list is the whole new order: each entry is `{id: {109: name, 123, 124, 125}}`, in display order. Ids are stable and not the same as the position (this Stomp already has 6/7/10 shuffled: position 6 is id 7, Looper). Notification 3, then 1. |
+
+Op 20 and op 4 take the **position** (`108`). After the swap, CLAUDE TEST (id 13) was loaded as `108: 14`. Op 1's list gives `{id: …}` in position order, which is how to translate.
+
+**Test slot:** setlist 0, position 13 ("CLAUDE TEST") is the only slot the bridge may write to while it's being developed (Adam's decision, 2026-12-11).
+
+There is no "clear" in HX Edit's right-click menu. Clearing a slot is presumably writing a blank preset with op 8.
+
+## IRs (capture `20261211-064906-leftovers`)
+
+All on `1001→03EF`, bracketed by op 255 … 254 like preset writes:
+
+| Op | Args | Effect |
+|---|---|---|
+| 13 | `{101: 2}` | List IRs → `[{112: slot, 109: name, 104: md5, 123, 124, 125}]` |
+| 9 | `{112: slot, 113: u32 (checksum?), 109: name, 114: 1, 115: 3, 123: false, 124: false, 125: 0, 110: <8192 B>}` | **Import an IR.** HX Edit converts the .wav first. 8192 B = 2048 float32 samples, so the device stores a fixed-length IR and the bridge would have to resample and trim .wav files the same way. Status 1, then notification 1 when stored. |
+| 15 | `{112: slot}` | **Delete an IR** |
+
+Block IR references use the md5 (`27` in the block data), not the slot.
+
+## Not captured (and not needed yet)
+
+- **Tempo write:** HX Edit's tempo box wasn't found. Tempo is global setting 16 (it arrives as notification 22 on every preset load), so op 25 `{118: 16, 119: bpm}` is the likely write; test it from the bridge.
+- **Tap tempo:** no traffic at all, perhaps because TAP was reassigned on this Stomp.
+- **Knob on the amp:** only setting 132 toggled. Knob turns do show up as notification 30 (seen for the cab in session 3).
+- **Tuner pitch:** the tuner stream arrives while the tuner is open, but the decoder shows it as `null`; it needs an instrument plugged in to see values change.
+
+## Model id map (`tools/modelmap.py` → `data/model-ids.json`)
+
+Built by pairing the 128 op-4 blobs with the `.hls` export of the same moment and matching blocks by parameter values. **250 ids mapped, none ambiguous.** Mono and stereo variants have different ids (Deluxe Comp is 119 mono and 124 stereo; Simple 3-Band EQ is 132 and 136). Ids range up to about 400, and the catalog has 681 models, so models that appear in none of the presets still need mapping. Two ways to fill the gaps: add the model in HX Edit and capture the op 40, or note that most ids look grouped by category (amps from 0, cabs around 55–74, delays around 83–94, dist 95–106, comp/gate around 119–124, EQ around 129–136), which helps guesswork.
+
+## Notifications (device → host on channel `03F0→1002`)
+
+The Stomp pushes these for changes made in HX Edit **and on the Stomp itself**. That's all the web page needs for live updates. Envelope: `{105: event, 106: data}`. The data is usually `{82, 68, 121, 106: payload}`, where 82/68/121 are still unknown, possibly a type/size descriptor.
+
+| Event | Payload | Meaning |
+|---|---|---|
+| 20 | `{102: tx, 103: status, 104}` | Async completion of a request (seen after op 20) |
+| 8 | `{107, 108}` | Preset change starting (setlist, slot) |
+| 4 | `{107, 108}` | Preset change finished |
+| 22 | `{118: setting, 119: value}` | Global/runtime setting changed. Seen: 16 = tempo 120, 15 = 40.0, 28 = current preset slot, 21 and 132 toggled by footswitches on the Stomp |
+| 39 | `{98: block, 26: 0}` | Block focus changed |
+| 30 | `{98, 29, 26, 28, 119}` | **Parameter changed**, same shape as op 30. Turning knob 1 on the Stomp produced these (cab `@mic` 4→7→4). |
+| 49 | `{98: block, 59: bool}` | Block on/off changed (also sent per block when a snapshot changes) |
+| 42, 23, 46 | `{92: n}`, `{23: 0}`, `{92: n}` | Snapshot change start, ?, end |
+
+The Stomp also sends **USB MIDI Program Change** on every preset change (PC 1, 3, 0, …).
+
+## Mapping the preset blob onto `.hlx` (export `captures/20261211-055035-params/export-woody-blue.hlx`)
+
+The blob's signal-chain list matches the `.hlx` blocks one to one, and the values follow the `.hlx` parameter order:
+
+| Slot | Model id | `.hlx` model |
+|---|---|---|
+| 1 | 300 | HD2_FilterAutoFilter |
+| 2 | 136 | HD2_EQSimple3Band |
+| 3 | 119 | HD2_CompressorDeluxeComp: values `[Threshold, Ratio, Attack, Release, Mix, Level, Knee]` |
+| 4 | 296 | HD2_PitchSimplePitch |
+| 5 | 386 | HD2_DistThrifterFuzz |
+| 6 | 350 | HD2_AmpWoodyBlue (`9: 17`) |
+| 7 | 366 | HD2_Cab1x18WoodyBlue (`9: 15`): `[Distance, LowCut, HighCut, EarlyReflections, Level, @mic]` |
+| 8 | 166 | HD2_Chorus |
+| 9 | — | output; 10 = split, 19 = join |
+
+**Numeric model id → symbolicID: mostly solved, see "Model id map" below.** Background: `res\HelixModelDefs.bin` is a MessagePack list of 681 model definitions with names, params, ranges and defaults, but it has no numeric id: its list position doesn't match, and neither does alphabetical order. HX Edit's own binaries don't contain the table either. Plan: export the whole setlist (`.hls`, session `import-export`), read every stored preset with op 4, and pair the models up by slot. That covers every model in the presets on the device. Models in no preset can be mapped later by adding them in HX Edit and capturing.
+
+### Model catalog (local only)
+
+HX Edit ships `res\HX_ModelCatalog.json` and `res\*.models`. The `.models` files list every model's `symbolicID`, display name, and an ordered `params` list with name, type, min, max and default. That order should match the positional values in `20.11.4`, so this catalog gives the AI agent names and ranges for every parameter. Still missing: the map from the numeric model id (`25`) to `symbolicID`, which is probably in `res\HelixModelDefs.bin`. These are Line 6 files, so the bridge should read them from the local HX Edit install, not redistribute them. The other two channels (`0x1002/0x03F0` and `0x1080/0x03ED`) are new. One of them probably carries the live updates (knob or preset changes made on the Stomp).

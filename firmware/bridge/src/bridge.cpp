@@ -1,0 +1,571 @@
+#include "bridge.h"
+
+#include <ArduinoJson.h>
+
+#include "hxproto.h"
+#include "log.h"
+#include "state.h"
+#include "usbhost.h"
+#include "web.h"
+
+namespace st {
+State S;
+static SemaphoreHandle_t mux = xSemaphoreCreateMutex();
+void lock() { xSemaphoreTake(mux, portMAX_DELAY); }
+void unlock() { xSemaphoreGive(mux); }
+Block *findBlock(int slot) {
+  for (int i = 0; i < S.nblocks; i++)
+    if (S.blocks[i].slot == slot) return &S.blocks[i];
+  return nullptr;
+}
+}  // namespace st
+
+using namespace st;
+
+static QueueHandle_t cmdQ;
+static bool needList = false;
+static uint32_t currentAt = 0;  // when non-zero: re-read the current preset at this time
+static uint32_t lastStats = 0;
+static volatile bool shuttingDown = false;  // channels closed for a restart: don't reopen
+uint8_t rawBuf[64];
+static uint32_t lastAnyUp = 0;  // last time a channel was up, or when the Stomp was attached
+
+// Param edits arrive up to ~60/s while a knob is dragged; keep only the latest per knob.
+struct PendingParam {
+  bool used;
+  int16_t slot, k;
+  float v;
+};
+static PendingParam pend[8];
+static uint32_t lastParamSend = 0;
+
+static void scheduleCurrent(uint32_t delayMs) { currentAt = millis() + delayMs; }
+
+template <typename F>
+static String json(F fill) {
+  JsonDocument d;
+  fill(d);
+  String s;
+  serializeJson(d, s);
+  return s;
+}
+
+static void sendStatus() {
+  lock();
+  S.usb = usbh::ready();
+  S.cfgUp = hx::cfg.up;
+  S.editorUp = hx::editor.up;
+  S.notifyUp = hx::notify.up;
+  unlock();
+  wsBroadcast(statusJson());
+}
+
+// ---------------------------------------------------------------- reads
+
+static void writeEmptyMap(mpack_writer_t *w) {
+  mpack_start_map(w, 0);
+  mpack_finish_map(w);
+}
+
+static bool readPresetList() {
+  int st = hx::request(hx::cfg, 1, [](mpack_writer_t *w) {
+    mpack_start_map(w, 2);
+    mpack_write_uint(w, 107);
+    mpack_write_uint(w, 0);
+    mpack_write_uint(w, 101);
+    mpack_write_uint(w, 2);
+    mpack_finish_map(w);
+  }, 6000);
+  if (st < 0) return false;
+  MpTree t(hx::replyData(), hx::replyLen());
+  mpack_node_t list = mpGet(t.root, 104);
+  if (!mpIsArray(list)) {
+    logf("preset list: unexpected reply");
+    return false;
+  }
+  int n = min<int>(mpack_node_array_length(list), MAX_PRESETS);
+  lock();
+  for (int i = 0; i < n; i++) {
+    mpack_node_t e = mpack_node_array_at(list, i);
+    S.presets[i][0] = 0;
+    if (mpIsMap(e) && mpack_node_map_count(e) >= 1) mpStr(mpGet(mpack_node_map_value_at(e, 0), 109), S.presets[i], sizeof S.presets[i]);
+  }
+  S.presetCount = n;
+  unlock();
+  logf("preset list: %d presets", n);
+  wsBroadcast(presetsJson());
+  return true;
+}
+
+// Parses the op 22 blob ("l6-helix" str, offset table str, then one map) into the block list.
+static Block tmpBlocks[MAX_BLOCKS];
+static bool parseBlob(const uint8_t *data, size_t len) {
+  mpack_reader_t r;
+  mpack_reader_init_data(&r, (const char *)data, len);
+  mpack_discard(&r);
+  mpack_discard(&r);
+  const char *rest = nullptr;
+  size_t remaining = mpack_reader_remaining(&r, &rest);
+  if (mpack_reader_destroy(&r) != mpack_ok || !rest) {
+    logf("blob: bad header");
+    return false;
+  }
+  MpTree t((const uint8_t *)rest, remaining);
+  if (!t.ok) {
+    logf("blob: undecodable (%u B)", (unsigned)remaining);
+    return false;
+  }
+  mpack_node_t chain = mpGet(mpGet(t.root, 0), 22);
+  if (!mpIsArray(chain)) {
+    logf("blob: no signal chain");
+    return false;
+  }
+  int nb = 0, split = -1;
+  size_t cnt = mpack_node_array_length(chain);
+  for (size_t i = 0; i < cnt && nb < MAX_BLOCKS; i++) {
+    mpack_node_t slot = mpack_node_array_at(chain, i);
+    int type = mpInt(mpGet(slot, 19), -1);
+    if (type == 2 && split < 0) split = i;
+    if (type != 6) continue;
+    mpack_node_t d = mpGet(slot, 20);
+    Block &b = tmpBlocks[nb++];
+    b.slot = i;
+    b.model = mpInt(mpGet(mpGet(d, 24), 25), 0);
+    b.on = mpBool(mpGet(d, 10));
+    b.pathB = split >= 0 && (int)i > split;
+    mpack_node_t vals = mpGet(d, 11);
+    mpack_node_t v = mpGet(vals, 4);
+    int n = mpIsArray(v) ? min<int>(mpack_node_array_length(v), MAX_PARAMS) : 0;
+    b.n = n;
+    b.np = min<int>(mpInt(mpGet(vals, 3), n), n);
+    for (int k = 0; k < n; k++) {
+      mpack_node_t x = mpack_node_array_at(v, k);
+      mpack_type_t ty = mpType(x);
+      b.p[k].t = ty == mpack_type_bool ? V_BOOL : (ty == mpack_type_float || ty == mpack_type_double) ? V_FLOAT : V_INT;
+      b.p[k].v = mpFloat(x);
+    }
+  }
+  mpack_node_t snaps = mpGet(mpGet(t.root, 10), 10);
+  float tempo = mpFloat(mpGet(mpGet(t.root, 5), 16), 0);
+  lock();
+  memcpy(S.blocks, tmpBlocks, sizeof(Block) * nb);
+  S.nblocks = nb;
+  for (int i = 0; i < NSNAP; i++) {
+    S.snaps[i][0] = 0;
+    if (mpIsArray(snaps) && i < (int)mpack_node_array_length(snaps))
+      mpStr(mpGet(mpack_node_array_at(snaps, i), 4), S.snaps[i], sizeof S.snaps[i]);
+  }
+  if (tempo > 0) S.tempo = tempo;
+  unlock();
+  return true;
+}
+
+static bool readCurrent() {
+  int st = hx::request(hx::editor, 23);
+  if (st < 0) return false;
+  {
+    MpTree t(hx::replyData(), hx::replyLen());
+    mpack_node_t r = mpGet(t.root, 104);
+    lock();
+    S.setlist = mpInt(mpGet(r, 107), 0);
+    S.pos = mpInt(mpGet(r, 108), -1);
+    S.snap = mpInt(mpGet(r, 92), 0);
+    mpStr(mpGet(r, 109), S.name, sizeof S.name);
+    unlock();
+  }
+  st = hx::request(hx::editor, 22, nullptr, 6000);
+  if (st < 0) return false;
+  bool ok;
+  {
+    MpTree t(hx::replyData(), hx::replyLen());
+    mpack_node_t b = mpGet(t.root, 104);
+    mpack_type_t ty = mpType(b);
+    if (ty != mpack_type_str && ty != mpack_type_bin) {
+      logf("blob: unexpected reply type %d", (int)ty);
+      return false;
+    }
+    ok = parseBlob((const uint8_t *)mpack_node_data(b), mpack_node_data_len(b));
+  }
+  lock();
+  S.havePreset = ok;
+  S.loading = false;
+  logf("current preset: %d \"%s\", snapshot %d, %d blocks", S.pos, S.name, S.snap, S.nblocks);
+  unlock();
+  wsBroadcast(presetJson());
+  return ok;
+}
+
+// ---------------------------------------------------------------- notifications
+
+static void onNotify(int ev, mpack_node_t p, mpack_node_t whole) {
+  if (ev != 30 && ev != 39) {
+    String s;
+    mpToText(whole, s, 240);
+    logf("notify %d: %s", ev, s.c_str());
+  }
+  switch (ev) {
+    case 8:  // preset change starting
+      lock();
+      S.loading = true;
+      S.pos = mpInt(mpGet(p, 108), S.pos);
+      unlock();
+      wsBroadcast(json([&](JsonDocument &d) {
+        d["t"] = "loading";
+        d["pos"] = S.pos;
+      }));
+      break;
+    case 4:  // preset change finished
+      lock();
+      S.pos = mpInt(mpGet(p, 108), S.pos);
+      unlock();
+      scheduleCurrent(80);
+      break;
+    case 42: {  // snapshot change starting
+      int n = mpInt(mpGet(p, 92), 0);
+      lock();
+      S.snap = n;
+      unlock();
+      wsBroadcast(json([&](JsonDocument &d) {
+        d["t"] = "snap";
+        d["n"] = n;
+      }));
+      break;
+    }
+    case 46:  // snapshot change finished: values may differ per snapshot
+      scheduleCurrent(80);
+      break;
+    case 49:
+      if (mpHas(p, 59)) {  // block on/off
+        int slot = mpInt(mpGet(p, 98), -1);
+        bool on = mpBool(mpGet(p, 59));
+        lock();
+        if (Block *b = findBlock(slot)) b->on = on;
+        unlock();
+        wsBroadcast(json([&](JsonDocument &d) {
+          d["t"] = "block";
+          d["s"] = slot;
+          d["on"] = on;
+        }));
+      } else {
+        scheduleCurrent(150);  // block added, removed, moved or model changed
+      }
+      break;
+    case 30: {  // parameter changed (knob on the Stomp, or HX Edit)
+      int slot = mpInt(mpGet(p, 98), -1), idx = mpInt(mpGet(p, 28), -1);
+      bool plain = mpBool(mpGet(p, 29), true);
+      mpack_node_t val = mpGet(p, 119);
+      int k = -1;
+      float v = 0;
+      lock();
+      if (Block *b = findBlock(slot)) {
+        k = plain ? idx : b->np + idx;
+        if (k >= 0 && k < b->n) {
+          b->p[k].v = b->p[k].t == V_BOOL ? (mpBool(val) ? 1 : 0) : mpFloat(val);
+          v = b->p[k].v;
+        } else {
+          k = -1;
+        }
+      }
+      unlock();
+      if (k >= 0)
+        wsBroadcast(json([&](JsonDocument &d) {
+          d["t"] = "param";
+          d["s"] = slot;
+          d["k"] = k;
+          d["v"] = v;
+        }));
+      break;
+    }
+    case 22:  // setting changed
+      if (mpInt(mpGet(p, 118), -1) == 16) {
+        float tempo = mpFloat(mpGet(p, 119));
+        lock();
+        S.tempo = tempo;
+        unlock();
+        wsBroadcast(json([&](JsonDocument &d) {
+          d["t"] = "tempo";
+          d["v"] = tempo;
+        }));
+      }
+      break;
+    case 39:  // block focus
+    case 20:  // async completion
+      break;
+    case 21:
+    case 26:
+    case 31:
+    case 33:
+    case 34:
+      scheduleCurrent(150);  // layout/assignment changes
+      break;
+  }
+}
+
+// ---------------------------------------------------------------- commands
+
+static void flushParams(bool force) {
+  if (!force && millis() - lastParamSend < 25) return;
+  for (auto &pp : pend) {
+    if (!pp.used) continue;
+    pp.used = false;
+    lock();
+    Block *b = findBlock(pp.slot);
+    bool ok = b && pp.k >= 0 && pp.k < b->n;
+    Param prm = ok ? b->p[pp.k] : Param{};
+    int np = ok ? b->np : 0;
+    if (ok) b->p[pp.k].v = prm.t == V_BOOL ? (pp.v != 0) : prm.t == V_INT ? roundf(pp.v) : pp.v;
+    float v = ok ? b->p[pp.k].v : 0;
+    unlock();
+    if (!ok) continue;
+    bool plain = pp.k < np;
+    int idx = plain ? pp.k : pp.k - np;
+    int16_t slot = pp.slot;
+    uint8_t ty = prm.t;
+    int st = hx::request(hx::editor, 30, [&](mpack_writer_t *w) {
+      mpack_start_map(w, 5);
+      mpack_write_uint(w, 98);
+      mpack_write_uint(w, slot);
+      mpack_write_uint(w, 29);
+      mpack_write_bool(w, plain);
+      mpack_write_uint(w, 26);
+      mpack_write_uint(w, 0);
+      mpack_write_uint(w, 28);
+      mpack_write_uint(w, idx);
+      mpack_write_uint(w, 119);
+      if (ty == V_BOOL) mpack_write_bool(w, v != 0);
+      else if (ty == V_INT) mpack_write_int(w, (int64_t)v);
+      else mpack_write_float(w, v);
+      mpack_finish_map(w);
+    }, 1500);
+    if (st < 0) logf("set param slot %d #%d failed (%d)", slot, pp.k, st);
+    wsBroadcast(json([&](JsonDocument &d) {
+      d["t"] = "param";
+      d["s"] = slot;
+      d["k"] = pp.k;
+      d["v"] = v;
+    }));
+    lastParamSend = millis();
+  }
+}
+
+static void runCommand(const Cmd &c) {
+  switch (c.kind) {
+    case C_SELECT: {
+      int pos = c.a, setlist;
+      lock();
+      setlist = S.setlist;
+      S.loading = true;
+      unlock();
+      logf("select preset %d", pos);
+      int st = hx::request(hx::editor, 20, [&](mpack_writer_t *w) {
+        mpack_start_map(w, 2);
+        mpack_write_uint(w, 107);
+        mpack_write_uint(w, setlist);
+        mpack_write_uint(w, 108);
+        mpack_write_uint(w, pos);
+        mpack_finish_map(w);
+      });
+      if (st < 0) logf("select preset failed (%d)", st);
+      scheduleCurrent(1500);  // fallback in case the "loaded" notification is missed
+      break;
+    }
+    case C_SNAP: {
+      int n = c.a;
+      logf("select snapshot %d", n);
+      int st = hx::request(hx::editor, 88, [&](mpack_writer_t *w) {
+        mpack_start_map(w, 1);
+        mpack_write_uint(w, 92);
+        mpack_write_uint(w, n);
+        mpack_finish_map(w);
+      });
+      if (st < 0) logf("select snapshot failed (%d)", st);
+      scheduleCurrent(600);
+      break;
+    }
+    case C_TOGGLE: {
+      int slot = c.a;
+      bool on = c.b;
+      int st = hx::request(hx::editor, 41, [&](mpack_writer_t *w) {
+        mpack_start_map(w, 2);
+        mpack_write_uint(w, 98);
+        mpack_write_uint(w, slot);
+        mpack_write_uint(w, 59);
+        mpack_write_bool(w, on);
+        mpack_finish_map(w);
+      });
+      logf("block %d %s: %d", slot, on ? "on" : "off", st);
+      if (st >= 0) {
+        lock();
+        if (Block *b = findBlock(slot)) b->on = on;
+        unlock();
+        wsBroadcast(json([&](JsonDocument &d) {
+          d["t"] = "block";
+          d["s"] = slot;
+          d["on"] = on;
+        }));
+      }
+      break;
+    }
+    case C_PARAM: {
+      PendingParam *slotFor = nullptr;
+      for (auto &pp : pend)
+        if (pp.used && pp.slot == c.a && pp.k == c.b) slotFor = &pp;
+      if (!slotFor)
+        for (auto &pp : pend)
+          if (!pp.used) {
+            slotFor = &pp;
+            break;
+          }
+      if (!slotFor) {
+        flushParams(true);
+        slotFor = &pend[0];
+      }
+      *slotFor = {true, c.a, c.b, c.v};
+      break;
+    }
+    case C_REFRESH:
+      logf("refresh requested");
+      needList = true;
+      scheduleCurrent(0);
+      break;
+    case C_DEBUG: {
+      hx::Channel *chs[] = {&hx::cfg, &hx::editor, &hx::notify};
+      if (c.a < 0 || c.a > 2) break;
+      hx::Channel &ch = *chs[c.a];
+      if (c.b == 2) {
+        logf("debug: restarting without closing the channels");
+        delay(300);
+        ESP.restart();
+      } else if (c.b == 1) {
+        logf("debug: no more keepalives on %s", ch.name);
+        ch.mute = true;
+      } else {
+        logf("debug: reopening %s", ch.name);
+        ch.up = false;
+        ch.retryAt = millis();
+      }
+      break;
+    }
+    case C_RAW:
+      hx::sendRaw(rawBuf, c.a, 400);
+      break;
+    case C_SHUTDOWN:
+      hx::closeAll();
+      shuttingDown = true;
+      break;
+  }
+}
+
+bool bridgeCommand(const Cmd &c) { return xQueueSend(cmdQ, &c, 0) == pdTRUE; }
+
+void bridgeShutdown(uint32_t timeoutMs) {
+  Cmd c;
+  c.kind = C_SHUTDOWN;
+  if (!usbh::ready() || !bridgeCommand(c)) return;
+  uint32_t t0 = millis();
+  while (!shuttingDown && millis() - t0 < timeoutMs) delay(10);
+}
+
+// ---------------------------------------------------------------- connection management
+
+static bool openChannel(hx::Channel &c) {
+  bool ok = hx::open(c);
+  if (ok && &c == &hx::cfg) {
+    // OpenHX's session start on the storage channel.
+    ok = hx::request(hx::cfg, 254, writeEmptyMap) >= 0;
+    if (!ok) hx::cfg.up = false;
+    needList = true;
+  }
+  // After the editor or notify channel (re)opens, changes may have been missed: re-read.
+  if (ok && &c != &hx::cfg) scheduleCurrent(200);
+  c.retryAt = millis() + (ok ? 0 : 3000);
+  return ok;
+}
+
+static void health() {
+  uint32_t now = millis();
+  bool changed = false;
+  for (hx::Channel *c : {&hx::cfg, &hx::editor, &hx::notify}) {
+    // The device answers each of our keepalives with its own; silence or repeated request
+    // failures mean the channel is gone. (Opening another channel pumps packets, so take the
+    // time again per channel.)
+    now = millis();
+    int32_t silent = (int32_t)(now - c->lastRx);
+    if (c->up && (c->fails >= 2 || (c->keepalivesIn > 0 && silent > 8000))) {
+      logf("%s channel stopped answering (fails %d, silent %ld ms); reopening", c->name, c->fails, (long)silent);
+      c->up = false;
+      c->retryAt = now;
+      changed = true;
+    }
+    if (!c->up && (int32_t)(now - c->retryAt) >= 0) {
+      openChannel(*c);
+      changed = true;
+    }
+  }
+  // Attached but nothing answers: the Stomp's USB side is stuck (seen after the bridge reset
+  // without closing its sessions). Only a replug clears that; the page says so.
+  now = millis();
+  bool anyUp = hx::cfg.up || hx::editor.up || hx::notify.up;
+  if (anyUp) lastAnyUp = now;
+  bool stuck = !anyUp && now - lastAnyUp > 15000;
+  lock();
+  if (S.stuck != stuck) changed = true;
+  S.stuck = stuck;
+  unlock();
+  if (changed) sendStatus();
+  if (now - lastStats > 60000) {
+    lastStats = now;
+    uint32_t in, drop;
+    usbh::stats(in, drop);
+    logf("stats: usb in %u (dropped %u); keepalives from device cfg %u editor %u notify %u; heap %u", in, drop,
+         hx::cfg.keepalivesIn, hx::editor.keepalivesIn, hx::notify.keepalivesIn, ESP.getFreeHeap());
+  }
+}
+
+static void task(void *) {
+  for (;;) {
+    usbh::Event e = usbh::service();
+    if (e == usbh::ATTACHED) {
+      hx::markAllDown();
+      lastAnyUp = millis();
+      delay(300);
+      openChannel(hx::cfg);
+      openChannel(hx::editor);
+      openChannel(hx::notify);
+      sendStatus();
+    } else if (e == usbh::DETACHED) {
+      hx::markAllDown();
+      lock();
+      S.stuck = false;
+      S.havePreset = false;
+      S.nblocks = 0;
+      S.presetCount = 0;
+      unlock();
+      sendStatus();
+      wsBroadcast(presetJson());
+    }
+    if (!usbh::ready()) {
+      Cmd c;
+      if (xQueueReceive(cmdQ, &c, pdMS_TO_TICKS(100)) == pdTRUE) logf("command ignored: no Stomp connected");
+      continue;
+    }
+    hx::pump(10);
+    hx::keepalives();
+    if (!shuttingDown) health();
+    Cmd c;
+    while (xQueueReceive(cmdQ, &c, 0) == pdTRUE) runCommand(c);
+    flushParams(false);
+    if (needList && hx::cfg.up) needList = !readPresetList();
+    if (currentAt && (int32_t)(millis() - currentAt) >= 0 && hx::editor.up) {
+      currentAt = 0;
+      if (!readCurrent()) scheduleCurrent(2000);
+    }
+  }
+}
+
+void bridgeBegin() {
+  cmdQ = xQueueCreate(32, sizeof(Cmd));
+  hx::begin(onNotify);
+  usbh::begin();
+  xTaskCreatePinnedToCore(task, "hx", 12288, nullptr, 5, nullptr, 1);
+}

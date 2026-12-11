@@ -1,0 +1,72 @@
+#pragma once
+// HX Stomp vendor protocol (docs/protocol-notes.md, "Full speed" section).
+//
+// Three logical channels share the vendor bulk pipe, told apart by the 16-byte header's
+// src/dst addresses:
+//   cfg     1001 <-> 03EF, resource 2: storage (setlists, preset list, IRs)
+//   editor  1080 <-> 03ED, resource 6: live editor (current preset, blob, params, snapshots)
+//   notify  1002 <-> 03F0, resource 4: device notifications {105: event, 106: {..., 106: payload}}
+//
+// Framing per channel: each side numbers its packets (seq 0 for the handshake, then 2, 3, ...).
+// Every host packet's arg is 0x1000 + payload bytes received from the device on that channel.
+// cmd 02 open, 04 data, 08 ack, 0C data+ack, 10 keepalive. Data bodies start with an 8-byte
+// inner header (01 00 <res> 00 <len u32>, 00 00 ... for replies); long messages continue in
+// further packets (payload from byte 16) and every device data packet is acked with a cmd 08.
+//
+// Everything here runs on the protocol task only.
+#include <Arduino.h>
+#include <functional>
+
+#include "mp.h"
+
+namespace hx {
+
+struct Channel {
+  const char *name;
+  uint16_t host, dev;
+  uint8_t res;
+  size_t cap;
+  uint8_t *msg = nullptr;
+  bool up = false;
+  uint8_t seq = 0;
+  uint32_t rx = 0;
+  size_t need = 0, have = 0;
+  bool gotHandshake = false, gotClose = false;
+  bool staleTried = false;  // the 256-seq stale close runs once per connection
+  uint32_t openFails = 0;
+  uint32_t msgCount = 0, lastRx = 0, lastKeepalive = 0;
+  uint32_t keepalivesIn = 0, emptyAcks = 0;
+  int fails = 0;
+  bool mute = false;  // debug: stop sending keepalives (the Stomp then drops the channel)
+  uint32_t openedAt = 0, retryAt = 0;
+  Channel(const char *n, uint16_t h, uint16_t d, uint8_t r, size_t c) : name(n), host(h), dev(d), res(r), cap(c) {}
+};
+
+extern Channel cfg, editor, notify;
+
+using ArgsFn = std::function<void(mpack_writer_t *)>;
+using NotifyFn = void (*)(int event, mpack_node_t payload, mpack_node_t whole);
+
+void begin(NotifyFn onNotify);
+// Opens (or reopens) a channel: handshake, then the resource open. Returns true when up.
+bool open(Channel &c);
+void markAllDown();
+// Closes a channel (or all) the way HX Edit does on exit. Do this before any planned restart:
+// the Stomp keeps sessions that were never closed, and then may ignore the next handshake.
+void close(Channel &c);
+void closeAll();
+// Debug: send raw bytes as one OUT transfer, then log every packet that arrives for ms.
+void sendRaw(const uint8_t *d, size_t n, uint32_t ms);
+// Handles incoming packets for up to ms (acks, reassembly, notifications, replies).
+void pump(uint32_t ms);
+// Sends a keepalive on every open channel about once a second.
+void keepalives();
+// Sends {102: tx, 100: op, 101: args} and waits for the reply with the same tx.
+// Returns the reply's status (103; 0 = done, 1 = async) or a negative error:
+// -1 timeout, -2 channel down, -3 request too big. The reply bytes stay valid until the next
+// request; read them with replyTree().
+int request(Channel &c, uint8_t op, const ArgsFn &args = nullptr, uint32_t timeoutMs = 3000);
+const uint8_t *replyData();
+size_t replyLen();
+
+}  // namespace hx

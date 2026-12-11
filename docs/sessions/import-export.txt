@@ -1,0 +1,8 @@
+# Import/export: the full preset read/write path. Save every file into the capture folder this script printed.
+open | Have HX Edit open and connected
+export preset | Export BASS: Woody Blue to a .hlx file (File > Export Preset or right-click > Export)
+export setlist | Export the whole setlist to a .hls file (File > Export Setlist); this also gives Claude every model id
+import preset | Import that .hlx you just exported into an EMPTY scratch slot (right-click the slot > Import)
+select imported | Select the imported preset in the scratch slot
+clear | Clear the scratch slot again
+export ir | If HX Edit has an IR export option, export the E120 Fixed IR (s otherwise)

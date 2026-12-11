@@ -1,0 +1,14 @@
+# The steps earlier sessions missed. Preset: BASS: Woody Blue. Nothing gets saved.
+# Footswitches are touch-sensitive: press and release quickly.
+open | Have HX Edit open with BASS: Woody Blue loaded
+tempo | In HX Edit, change the tempo (the BPM box near the top) to 100
+tempo back | Change it back to 120
+tap | Tap the TAP footswitch on the Stomp 4 times, clearly faster than 120 BPM
+knob | In HX Edit click the Woody Blue amp block, then turn knob 1 on the Stomp (under the screen) a few clicks
+knob back | Turn it back
+tuner on | Open the tuner on the Stomp (hold the TAP footswitch)
+tuner pluck | Pluck an open string a few times
+tuner off | Close the tuner
+ir import | In HX Edit's Impulses list, import any .wav IR into an empty IR slot (s if you have none)
+ir delete | Delete that IR again (s if skipped)
+discard | Select a different preset, then select BASS: Woody Blue again (say No if asked to save)

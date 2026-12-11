@@ -1,0 +1,9 @@
+﻿# Snapshots, done in HX Edit. Preset: BASS: Woody Blue. Don't save at the end.
+open | Have HX Edit open with BASS: Woody Blue loaded, snapshot 1 selected
+snap 3 | Select snapshot 3 in HX Edit
+snap 1 | Select snapshot 1 again
+snap1 param | In snapshot 1, change the Deluxe Comp Threshold to -30
+snap2 param | Select snapshot 2, change the Deluxe Comp Threshold to -15
+snap rename | Rename snapshot 2 to TEST (double-click or right-click the snapshot name)
+snap copy | Copy snapshot 2 to snapshot 4 (right-click > Copy, then right-click snapshot 4 > Paste); s if you can't find it
+discard | Select a different preset, then select BASS: Woody Blue again (this throws the changes away; say No if asked to save)

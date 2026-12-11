@@ -1,0 +1,7 @@
+.venv/
+ref/
+captures/
+__pycache__/
+.pio/
+# Built from HX Edit's model files (Line 6): local only, see tools/make_catalog.py
+data/catalog.json.gz

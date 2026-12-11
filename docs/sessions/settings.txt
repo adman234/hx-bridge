@@ -1,0 +1,14 @@
+﻿# Global settings, assignments and IRs. Everything gets changed BACK before the end.
+open | Have HX Edit open and connected, BASS: Woody Blue loaded
+global eq | Open Global EQ and move the low band gain to +3 dB
+global eq back | Put it back to 0 dB
+global setting | Open Global Settings and change one option (e.g. a preference or input setting)
+global back | Change it back
+assign fs | Assign the Chorus block to a footswitch (right-click the block > Assign to footswitch), or s
+assign cc | Assign Chorus Speed to a MIDI CC or expression pedal (Controller Assign), or s
+clear assign | Remove that controller assignment again
+ir import | Import any small IR .wav into a free IR slot (or s if you don't have one handy)
+ir delete | Delete that IR again (or s)
+tempo | Set the preset tempo to 100 BPM in HX Edit
+tempo back | Set it back to 120 BPM
+discard | Select a different preset, then select BASS: Woody Blue again (this throws the changes away; say No if asked to save)
