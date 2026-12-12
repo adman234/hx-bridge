@@ -21,6 +21,7 @@ enum CmdKind : uint8_t {
   C_PSWAP,    // a, b; expect = name at a, name = name at b
   C_PREAD,    // a = position: blob into xferBlob (for PC backups)
   C_PWRITE,   // a = position, name, expect: write xferBlob there (restore from a PC backup)
+  C_PREVIEW,  // a = position: load that preset if it isn't, then replace its edit buffer with xferBlob (op 21; nothing saved)
   C_UNDO,     // v = undo entry (0 = the newest one not undone)
   C_GSET,     // a = global setting id (must be in store's table), v = value
   C_GREAD,    // a = global setting id: result msg "id vtype value"

@@ -79,6 +79,7 @@ Page → device: `select {pos}`, `snap {n}`, `toggle {s, on}`, `param {s, k, v}`
 ### HTTP endpoints
 
 - `GET /api/stored?pos=N` returns a stored preset's raw blob (header `X-Preset-Name`); `POST /api/stored?pos=N&expect=<name now>&name=<new name>` with a blob body (`Content-Type: application/octet-stream`) writes one.
+- `POST /api/preview?pos=N` (body: a preset blob): loads preset N (default 13, CLAUDE TEST) if it isn't loaded, then replaces its edit buffer with the blob (op 21). Nothing is saved; selecting another preset drops it. The blob is checked first (header, one parseable map with a 20-slot chain and snapshots, nothing after it). `tools/hlx.py preview file.hlx` converts an HX Edit `.hlx` and sends it; `tools/hlx.py export --pos N` and `import` move presets as `.hlx` (import goes through `/api/stored`, so it is undoable).
 - `GET /api/undo`, `GET /api/globals` (`globals`: the writable ones with group, type, range, unit, `choices` and the current `value`/`label`, all from one op 85 read; `settings`: every other named setting, read-only, names from the G lines in `models.tsv`). `set_global` (MCP) and the page's `gset` take a number, true/false or a choice label.
 - `GET /api/irs[?refresh=1]`; `POST /api/irs?slot=N&name=X&expect=<name now or empty>[&force=1]` with 8192 bytes of float32 samples (48 kHz, little-endian, `application/octet-stream`); `POST /api/irs/delete?slot=N&expect=X[&force=1]`. IR slots count from 1. `tools/irs.py` wraps these and converts .wav files.
 
@@ -104,4 +105,5 @@ Add it to Claude Code: `claude mcp add --transport http hx-bridge http://hx-brid
 - Params the catalog has no name or type for (Multi-Head's #9–#13: one bool and four values at −120) are hidden on the page and in MCP. HX Edit doesn't show or export them either (checked with an `.hlx` export, 2026-12-11).
 - Settings that aren't on the Stomp's Global Settings screens (display brightness, device state and the like) stay read-only.
 - No auth on `/mcp` or the page; LAN only.
+- Two long transfers within a few seconds (two edit-buffer reads, or a preview then a read) make the Stomp's USB side go quiet for about 8 s; the bridge reopens the channels by itself. Space them out until this is fixed.
 - Setup/flash site, fallback-AP logic (the AP is simply always on).

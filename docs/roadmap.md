@@ -32,12 +32,13 @@ Setup should feel like other smart-home devices:
 
 ## Next
 
-1. **Preview a whole preset** through MCP (op 21 with a blob the agent builds or edits): needs a blob encoder (`tools/blob.py` only decodes).
-2. Add dual blocks from the page (MCP can already).
-3. **Setup and flash site** (milestone 3), as described above. The fallback AP should start only when home Wi-Fi fails (today it is always on).
-4. Read-only extras: snapshot-controlled params, footswitch assignments and LED colours, controller assignments, tuner, tap tempo.
-5. Before the repo goes public: add auth for `/mcp` and the page, add a license, and decide about `data/model-ids.json` (Line 6 symbol names). The dev endpoints are already left out of the normal build.
-6. Unexplained once (2026-12-11): after an add that the Stomp refused with a full chain, slot 1 was gone and an Optical Trem sat in slot 11. Not seen again; the bridge now refuses a 9th block itself.
+1. **Long-transfer stall**: two long transfers within a few seconds (two op 22 reads, or op 21 then op 22) silence every channel for about 8 s. Find out why (flow control on long replies?) and fix it; previews depend on it.
+2. **Whole presets on the bridge**: the blob encoder and `.hlx` converter work in Python (`tools/blob.py`, `tools/hlx.py`, `/api/preview`). Port the converter to the firmware so the page can upload/download `.hlx` and MCP can preview and import whole presets (needs the model and parameter symbols in `models.tsv`).
+3. Add dual blocks from the page (MCP can already).
+4. **Setup and flash site** (milestone 3), as described above. The fallback AP should start only when home Wi-Fi fails (today it is always on).
+5. Read-only extras: snapshot-controlled params, footswitch assignments and LED colours, controller assignments, tuner, tap tempo.
+6. Before the repo goes public: add auth for `/mcp` and the page, add a license, and decide about `data/model-ids.json` (Line 6 symbol names). The dev endpoints are already left out of the normal build.
+7. Unexplained once (2026-12-11): after an add that the Stomp refused with a full chain, slot 1 was gone and an Optical Trem sat in slot 11. Not seen again; the bridge now refuses a 9th block itself.
 
 ## Hardware ideas
 

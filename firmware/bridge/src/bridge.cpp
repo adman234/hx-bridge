@@ -807,9 +807,74 @@ static void runPresetCmd(const Cmd &c) {
   }
 }
 
+// A preset blob as the Stomp writes it: fixstr "l6-helix\0", str16 of 12 u32 offsets, then one map
+// holding at least the chain (0) and the snapshots (10), and nothing after it. Checked before op 21,
+// because a malformed long message can wedge the Stomp until its power is cycled.
+static bool blobLooksRight(const uint8_t *b, size_t n, char *why, size_t cap) {
+  if (n < 64 || n > store::MAX_BLOB) return snprintf(why, cap, "%u B is not a preset blob's size", (unsigned)n), false;
+  if (b[0] != 0xA9 || memcmp(b + 1, "l6-helix", 9) != 0 || b[10] != 0xDA || b[11] != 0 || b[12] != 48)
+    return snprintf(why, cap, "no l6-helix header"), false;
+  MpTree t(b + 61, n - 61);
+  if (!t.ok || mpack_node_type(t.root) != mpack_type_map) return snprintf(why, cap, "the preset map doesn't parse"), false;
+  if (mpack_tree_size(&t.t) != n - 61) return snprintf(why, cap, "bytes after the preset map"), false;
+  if (mpack_node_type(mpGet(t.root, 0)) != mpack_type_map || mpack_node_type(mpGet(t.root, 10)) != mpack_type_map)
+    return snprintf(why, cap, "no chain or snapshots in it"), false;
+  mpack_node_t ch = mpGet(mpGet(t.root, 0), 22);
+  if (mpack_node_type(ch) != mpack_type_array || mpack_node_array_length(ch) != 20)
+    return snprintf(why, cap, "the chain isn't 20 slots"), false;
+  return true;
+}
+
+static void runPreview(const Cmd &c) {
+  lock();
+  uint8_t *blob = xferBlob;
+  size_t len = xferLen;
+  xferBlob = nullptr;
+  xferLen = 0;
+  int cur = S.pos, setlist = S.setlist;
+  unlock();
+  char why[60];
+  if (!blob) { finish(c, -1, "preview: no blob"); return; }
+  if (!blobLooksRight(blob, len, why, sizeof why)) { free(blob); finish(c, -1, "preview refused: %s", why); return; }
+  if (c.a < 0 || c.a >= MAX_PRESETS) { free(blob); finish(c, -1, "preview: position %d", c.a); return; }
+  if (cur != c.a) {  // load the target preset first, so the preview replaces its edit buffer and no other's
+    logf("preview: loading preset %d first", c.a + 1);
+    hx::request(hx::editor, 20, [&](mpack_writer_t *w) {
+      mpack_start_map(w, 2);
+      mpack_write_uint(w, 107);
+      mpack_write_uint(w, setlist);
+      mpack_write_uint(w, 108);
+      mpack_write_uint(w, c.a);
+      mpack_finish_map(w);
+    });
+    for (int i = 0; i < 30 && cur != c.a; i++) {
+      delay(100);
+      if (readCurrent()) {
+        lock();
+        cur = S.pos;
+        unlock();
+      }
+    }
+    if (cur != c.a) { free(blob); finish(c, -1, "preview: preset %d didn't load; nothing sent", c.a + 1); return; }
+  }
+  int st = hx::request(hx::editor, 21, [&](mpack_writer_t *w) {
+    mpack_start_map(w, 1);
+    mpack_write_uint(w, 110);
+    mpack_write_str(w, (const char *)blob, len);  // str16, as HX Edit sends it (bin is refused with 111: -3)
+    mpack_finish_map(w);
+  }, 6000);
+  free(blob);
+  scheduleCurrent(400);
+  if (st < 0) finish(c, -1, "preview: the Stomp didn't take it (%d)", st);
+  else finish(c, 0, "loaded %u B into preset %d's edit buffer (not saved; select another preset to drop it)", (unsigned)len, c.a + 1);
+}
+
 static void runCommand(const Cmd &c) {
   crumb("cmd %d a %d b %d", (int)c.kind, c.a, c.b);
   switch (c.kind) {
+    case C_PREVIEW:
+      runPreview(c);
+      break;
     case C_SELECT: {
       int pos = c.a, setlist;
       lock();

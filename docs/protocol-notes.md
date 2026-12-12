@@ -110,6 +110,28 @@ The blob is: msgpack str `"l6-helix\0"` + msgpack str16 holding 12 × u32 LE off
 | 4 | 13 nulls (unknown, maybe snapshot names) |
 | 1, 6 | Small or unknown |
 
+### Building a blob (`tools/blob.py encode`, checked byte for byte on 128 stored presets)
+
+The Stomp's encoding is MessagePack's shortest form with four exceptions: floats are always float32, strings over 31 bytes are str16 (never str8), and the controller tables `2.0[]` (int16) and `2.1[][]` (uint8) keep a fixed width. The 12 index offsets are the map's start, then where keys 0, 1, 3, 4, 2, 5, 6, 7, 10 and 12 begin (a missing key points at the end). The Stomp writes the keys in the order 7, 0, 1, 3, 4, 2, 5, 6, 10 (12). `encode(decode_raw(b)) == b` for all 128.
+
+Two generations of blob are stored: the current one (111 presets) has the Powercab/DT globals (5.252/253/380/381), 16 Command Center entries per snapshot and `None` as the first item of each block state; 17 older presets have 14 entries and `False`. HX Edit's import writes the current one (3,702 B for CLAUDE TEST, which reads back as 3,542 B in the old format).
+
+### Blob ↔ `.hlx` (`tools/hlx.py`, checked against HX Edit's backup of the same 128 presets)
+
+Export matches HX Edit's `.hlx` exactly for all 128; importing HX Edit's `.hlx` gives the Stomp's own blob for 110 of the 111 current-format presets (floats compared at 6 digits). The map:
+
+- **Chain** `0.22`: slot 0 input A `{5: @input, 7: [noiseGate, threshold, decay]}`, 1–8 path A positions 0–7, 9 output A `{6: @output, 7: [pan, gain]}`, 10 split `{14: input B, 15: {8: model, 13: position + 1, 10: enabled, 7: values}, 18: split on}`, 11–18 path B, 19 merge `{16: output B, 17: …, 18}`; `0.21` = 1 for topology SABJ. Without a split the `.hlx` shows positions 0/8 while the Stomp keeps 1/9.
+- **Block** (type 6) `{24: {23: has a 2nd model, 25: model id, 26: 2nd model id}, 9: kind, 10: enabled, 11: {2: count, 3: plain count, 4: values}, 12: the 2nd model's values}`; IR blocks have `27` (the IR's md5) instead of `12`. The 2nd model is the cab of an amp+cab or cab+cab block; the `.hlx` writes it as `cab0`, `cab1`… with `@cab` in the block. Kind → `@type`: 1/24/25 → 0, 17 → 1 amp, 15/31 → 2 cab, 18/33 → 3 amp+cab, 16/32 → 4 cab+cab, 19 → 5 IR, 8/9 → 7 delay/reverb/FX loop; looper slots (type 7) `{8: model, 9: 22, 10, 7}` → `@type` 6. Blocks are named `block0…` in path/position order. `@stereo` only for models with both variants; a mono block also lists its stereo-only params at their defaults; amps get `@bypassvolume` 1.0 (not stored). Two models (VIC_FeedbackSim, ReverbNonLinear) store fewer plain values than Helix.sym lists.
+- **Values**: by position, plain params in Helix.sym order then "@" params (see `make_catalog.py`); the `.hlx` writes floats with 6 significant digits (C++'s default precision), so it is slightly lossy.
+- **Controllers** `4[c]` (c = controller number: 1 EXP 1, 2 EXP 2, 3–10 footswitches 1–8, …): `{0: assignment index, 1: {0: c, 2: min, 3: max, 5: slot, 6: {28: 0 block / 1 its cab, 29: value index}, 7: cab flag, 13: snapshot_disable}}`.
+- **Footswitches** `3.8[k]` (switch k+1): entries `{10: order?, 11: {0: 1 bypass / 2 parameter / 3 command, 5: label, 6: LED colour, 7: on, 8: slot, 9: param ref}, 12: momentary, 13: custom label set, 14: custom label}`; the first entry is `@fs_primary`; `3.7` = global `@pedalstate`.
+- **Snapshots** `10.10[0..3]`: `{0: valid, 1: 16 Command Center entries [slot or 16, fs_enabled, 7 values], 2: 64 controller values [fs_enabled, assignment index, value] (unused [false, 64, nil]), 3: 20 slot states [?, on], 4: name, 5: tempo, 12: LED colour, 14: custom name}`; `10.6` current snapshot.
+- **Globals** `5`: 16 tempo, 30 guitarinputZ, 134 guitarpad, 45–56/111–116 Variax, 252/253/380/381 Powercab/DT; `6.98` cursor slot; `12` the IR uuid table (`irUuidTable`).
+- **Command Center** `2.0[n]` type, `2.1[n]` 7 values; n 0–5 Inst1–6, 6–13 FS1–8. Seen: 16 looper (`@behavior`, `@press`, `@relhold`), 19 program change (`@program` …).
+- Not in an `.hlx`: the firmware that made the preset (7.35; the `.hlx` has the current one), `10.7`/`10.8`, the order of a switch's 2nd+ entries.
+
+**Op 21 from the bridge (2026-12-12):** `POST /api/preview` loads a preset and replaces its edit buffer with a blob converted from an `.hlx`; the Stomp answers status 1, then notifications 39, 21 and 20, and reading the edit buffer back shows the change (a renamed snapshot, a changed Mix). Seen at the same time: **two long transfers within a few seconds (two op 22 reads, or op 21 then op 22) make every channel go silent for about 8 s**, after which the bridge reopens them. One op 22 on its own is fine. Not yet explained.
+
 ## Control commands (captures `20261211-054727-preset-nav`, `20261211-055035-params`)
 
 All of these go on the live channel `1080→03ED`, inside the normal envelope (`100` op, `101` args).

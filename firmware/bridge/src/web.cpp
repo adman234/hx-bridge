@@ -471,6 +471,32 @@ void webBegin() {
         if (!index) r->_tempObject = malloc(total);
         if (r->_tempObject && index + len <= total) memcpy((uint8_t *)r->_tempObject + index, data, len);
       });
+  // POST /api/preview?pos=N with a preset blob as the body: loads preset N if it isn't loaded, then
+  // replaces its edit buffer with the blob (op 21). Nothing is saved; selecting another preset drops it.
+  server.on(
+      "/api/preview", HTTP_POST,
+      [](AsyncWebServerRequest *r) {
+        if (!r->_tempObject) return r->send(400, "text/plain", "no blob in the body (or over the size limit)\n");
+        Cmd c;
+        c.kind = C_PREVIEW;
+        c.a = r->hasParam("pos") ? r->getParam("pos")->value().toInt() : 13;
+        lock();
+        free(xferBlob);
+        xferBlob = (uint8_t *)r->_tempObject;
+        xferLen = r->contentLength();
+        r->_tempObject = nullptr;
+        unlock();
+        int st = 0;
+        String msg;
+        bool got = bridgeRun(c, 15000, st, msg);
+        r->send(got && st >= 0 ? 200 : 409, "text/plain", msg + "\n");
+      },
+      nullptr,
+      [](AsyncWebServerRequest *r, uint8_t *data, size_t len, size_t index, size_t total) {
+        if (total > store::MAX_BLOB) return;
+        if (!index) r->_tempObject = malloc(total);
+        if (r->_tempObject && index + len <= total) memcpy((uint8_t *)r->_tempObject + index, data, len);
+      });
   // IRs: GET /api/irs lists them. POST /api/irs?slot=N&name=X&expect=<name now, or empty>
   // [&force=1] with 8192 bytes of float32 samples (48 kHz, little-endian) as the body imports one;
   // POST /api/irs/delete?slot=N&expect=X[&force=1] deletes one. Slots count from 1 here, as on
