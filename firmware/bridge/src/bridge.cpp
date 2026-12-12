@@ -298,6 +298,43 @@ static bool parseBlob(const uint8_t *data, size_t len) {
     readValues(mpGet(d, 7), b.p, b.n, b.np);
   }
   mpack_node_t snaps = mpGet(mpGet(t.root, 10), 10);
+  // Snapshot-controlled params: the chain keeps the value the preset was saved with, and the Stomp
+  // doesn't update it when the snapshot changes. The live value is in the current snapshot's
+  // controller values (10.10[cur].2[assignment] = [fs_enabled, assignment, value]); the assignments
+  // to controller SNAPSHOT_CTL are in 4[SNAPSHOT_CTL] = [{0: assignment, 1: {5: slot, 6: {28: cab, 29: value index}}}].
+  {
+    int cur = mpInt(mpGet(mpGet(t.root, 10), 6), -1);
+    mpack_node_t ctl = mpGet(t.root, 4);
+    if (cur >= 0 && mpIsArray(snaps) && cur < (int)mpack_node_array_length(snaps) && mpIsArray(ctl) &&
+        SNAPSHOT_CTL < (int)mpack_node_array_length(ctl)) {
+      mpack_node_t vals = mpGet(mpack_node_array_at(snaps, cur), 2);
+      mpack_node_t list = mpack_node_array_at(ctl, SNAPSHOT_CTL);
+      size_t na = mpIsArray(list) ? mpack_node_array_length(list) : 0;
+      size_t nv = mpIsArray(vals) ? mpack_node_array_length(vals) : 0;
+      for (size_t k = 0; k < na; k++) {
+        mpack_node_t a = mpack_node_array_at(list, k);
+        int idx = mpInt(mpGet(a, 0), -1);
+        mpack_node_t d = mpGet(a, 1);
+        int slot = mpInt(mpGet(d, 5), -1);
+        mpack_node_t ref = mpGet(d, 6);
+        bool cab = mpInt(mpGet(ref, 28), 0) == 1;
+        int vi = mpInt(mpGet(ref, 29), -1);
+        if (idx < 0 || idx >= (int)nv || vi < 0) continue;
+        mpack_node_t e = mpack_node_array_at(vals, idx);
+        if (!mpIsArray(e) || mpack_node_array_length(e) < 3) continue;
+        mpack_node_t v = mpack_node_array_at(e, 2);
+        if (!mpIsNum(v) && mpType(v) != mpack_type_bool) continue;
+        Block *b = nullptr;
+        for (int j = 0; j < nb && !b; j++)
+          if (tmpBlocks[j].slot == slot) b = &tmpBlocks[j];
+        for (int j = 0; j < nio && !b; j++)
+          if (tmpIo[j].slot == slot) b = &tmpIo[j];
+        if (!b) continue;
+        if (cab && vi < b->n2) b->p2[vi].v = mpFloat(v);
+        else if (!cab && vi < b->n) b->p[vi].v = mpFloat(v);
+      }
+    }
+  }
   float tempo = mpFloat(mpGet(mpGet(t.root, 5), 16), 0);
   lock();
   memcpy(S.blocks, tmpBlocks, sizeof(Block) * nb);

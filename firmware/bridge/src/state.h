@@ -6,6 +6,8 @@
 namespace st {
 
 static const int MAX_PRESETS = 128, MAX_BLOCKS = 20, MAX_PARAMS = 32, NSNAP = 4;
+// Controller number of "Snapshot" in a preset's controller assignments (blob key 4); 1-2 are EXP 1-2, 3-10 footswitches.
+static const int SNAPSHOT_CTL = 12;
 enum VType : uint8_t { V_INT, V_FLOAT, V_BOOL };
 
 struct Param {
