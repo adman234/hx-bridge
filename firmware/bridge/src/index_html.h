@@ -77,6 +77,7 @@ h2{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)
 .list button.cur{background:#173149}
 .hint{margin:0 14px 10px;padding:9px 12px;border-radius:10px;background:#3a2f12;color:#f5d27a;font-size:13px}
 summary{cursor:pointer;padding:10px 0;font-size:13px;color:var(--dim)}
+.ghead{margin:16px 0 2px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}.grow select{max-width:55%}
 .urow{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}.urow span{flex:1}.urow.done span{color:var(--dim);text-decoration:line-through}
 .grow{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}.grow span{flex:1}.grow b{font-variant-numeric:tabular-nums}
 .list button:active{background:var(--panel2)}
@@ -127,7 +128,7 @@ a{color:var(--acc)}
 <section><h3>Home Wi-Fi</h3><p id="wifiInfo"></p>
 <form method="post" action="/wifi" style="display:flex;flex-direction:column;gap:8px"><input type="text" name="ssid" placeholder="Wi-Fi name" autocomplete="off"><input type="password" name="pass" placeholder="Password"><button class="btn">Save and restart</button></form></section>
 <section><h3>Undo history</h3><p>Every preset, IR and global change made from here or by Claude. Undo puts back what it replaced.</p><button class="btn sec" id="undoBtn">Undo the last change</button><div id="undoList"></div></section>
-<section><h3>Global settings</h3><p>Global EQ and tempo can be changed here; they affect every preset. Changes go in the undo history.</p><div id="globList"></div></section>
+<section><h3>Global settings</h3><p>The Stomp's Global Settings and Global EQ. They affect every preset; each change goes in the undo history.</p><div id="globList"></div></section>
 <section><h3>Impulse responses</h3><p>The IRs stored on the Stomp. An IR block picks one with IR Select. Importing a .wav resamples it to 48 kHz and keeps the first 2048 samples of its first channel. Imports and deletes go in the undo history, and the bridge checks the presets first (about 10 s).</p><div id="irList"></div>
 <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px"><input type="file" id="irFile" accept=".wav,audio/*"><select id="irSlot"></select><button class="btn sec" id="irBtn">Import IR</button></div></section>
 <section><h3>Model names</h3><p id="catInfo"></p></section>
@@ -187,7 +188,7 @@ function connect(){ws=new WebSocket(`ws://${location.host}/ws`);
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(_){return}on(m)};
  ws.onclose=()=>{status={};renderStatus();setTimeout(connect,1500)};ws.onopen=()=>renderStatus()}
 function on(m){switch(m.t){
- case'result':if(!m.ok||/^(saved|renamed|copied|swapped|put back|wrote)|->/.test(m.msg))toast(m.msg);if($('setSheet').classList.contains('open')){loadUndo();if(/->|global/.test(m.msg))loadGlobals()}break;
+ case'result':if(!m.ok||/^(saved|renamed|copied|swapped|put back|wrote)|->/.test(m.msg))toast(m.msg);if($('setSheet').classList.contains('open')){loadUndo();if(!m.ok||/->|global|put back/.test(m.msg))loadGlobals()}break;
  case'status':status=m;renderStatus();if(m.cfg&&!IRS.loaded)loadIrs();break;
  case'irs':loadIrs();break;
  case'presets':presets=m.names||[];renderList();renderPreset();break;
@@ -313,24 +314,30 @@ $('sGo').onclick=()=>{const i=+$('sTo').value,n=$('sName').value.trim().slice(0,
 function loadUndo(){fetch('/api/undo').then(r=>r.json()).then(j=>{const e=$('undoList');e.innerHTML='';const l=j.list||[];
  if(!l.length){e.innerHTML='<p>Nothing yet.</p>';return}
  l.slice(0,15).forEach(u=>{const r=document.createElement('div');r.className='urow'+(u.undone?' done':'');const t=document.createElement('span');
-  t.textContent='#'+u.seq+'  '+(u.kind=='preset'?'Preset '+(u.pos+1)+' '+Q(u.name):u.kind=='ir'?'IR '+u.slot+' '+(u.name?Q(u.name):'(empty)'):'Global '+(gname(u.id)||u.id)+' was '+u.old)+' — '+u.what;r.appendChild(t);
+  t.textContent='#'+u.seq+'  '+(u.kind=='preset'?'Preset '+(u.pos+1)+' '+Q(u.name):u.kind=='ir'?'IR '+u.slot+' '+(u.name?Q(u.name):'(empty)'):'Global '+(gname(u.id)||u.id)+' was '+glabel(u.id,u.old))+' — '+u.what;r.appendChild(t);
   if(!u.undone){const b=document.createElement('button');b.className='mini';b.textContent='Put back';b.onclick=()=>{if(confirm('Put back what #'+u.seq+' replaced?'))send({t:'undo',seq:u.seq})};r.appendChild(b)}
   e.appendChild(r)})}).catch(()=>{})}
 $('undoBtn').onclick=()=>{if(confirm('Undo the last change?'))send({t:'undo',seq:0})};
 function loadGlobals(){const e=$('globList');e.innerHTML='<p>Reading…</p>';fetch('/api/globals').then(r=>r.json()).then(j=>{e.innerHTML='';
- (j.globals||[]).forEach(g=>{const r=document.createElement('div');r.className='grow';const t=document.createElement('span');t.textContent=g.name;const v=document.createElement('b');
-  const bool=g.max==1&&g.min==0&&!g.unit;const off=/Cut$/.test(g.name)&&(g.value<=19.95||g.value>=20050);v.textContent=g.value==null?'?':bool?(g.value?'On':'Off'):off?'Off':(+g.value.toFixed(2))+(g.unit?' '+g.unit:'');
-  const b=document.createElement('button');b.className='mini';b.textContent=bool?(g.value?'Turn off':'Turn on'):'Change';
-  b.onclick=()=>{if(bool)return send({t:'gset',id:g.id,v:!g.value});const n=prompt(g.name+' ('+g.min+' to '+g.max+(g.unit?' '+g.unit:'')+')',g.value);if(n==null||n.trim()=='')return;const x=parseFloat(n);
+ let grp='';(j.globals||[]).forEach(g=>{if(g.group!=grp){grp=g.group;const h=document.createElement('h4');h.className='ghead';h.textContent=grp;e.appendChild(h)}
+  const r=document.createElement('div');r.className='grow';const t=document.createElement('span');t.textContent=g.name;
+  if(g.choices){const s=document.createElement('select');g.choices.forEach((c,k)=>{const o=document.createElement('option');o.value=k;o.textContent=c;s.appendChild(o)});
+   const cur=g.value==null?-1:g.type=='bool'?(g.value?1:0):g.value-g.min;s.value=cur;if(g.value==null)s.disabled=true;
+   s.onchange=()=>{const k=+s.value;if(!confirm(g.name+': '+g.choices[cur]+' → '+g.choices[k]+'?')){s.value=cur;return}send({t:'gset',id:g.id,v:g.type=='bool'?k==1:g.min+k})};
+   r.append(t,s);e.appendChild(r);return}
+  const v=document.createElement('b');const off=/Cut$/.test(g.name)&&(g.value<=19.95||g.value>=20050);v.textContent=g.value==null?'?':off?'Off':(+g.value.toFixed(2))+(g.unit?' '+g.unit:'');
+  const b=document.createElement('button');b.className='mini';b.textContent='Change';
+  b.onclick=()=>{const n=prompt(g.name+' ('+g.min+' to '+g.max+(g.unit?' '+g.unit:'')+')',g.value);if(n==null||n.trim()=='')return;const x=parseFloat(n);
    if(isNaN(x)||x<g.min||x>g.max)return toast('Use a number from '+g.min+' to '+g.max);send({t:'gset',id:g.id,v:x})};
   r.append(t,v,b);e.appendChild(r)});
- GN={};(j.globals||[]).concat(j.settings||[]).forEach(g=>GN[g.id]=g.name);
+ GN={};GD={};(j.globals||[]).concat(j.settings||[]).forEach(g=>GN[g.id]=g.name);(j.globals||[]).forEach(g=>GD[g.id]=g);
  if(j.settings&&j.settings.length){const d=document.createElement('details');const sm=document.createElement('summary');sm.textContent='All device settings ('+j.settings.length+', read-only)';d.appendChild(sm);
   j.settings.forEach(g=>{const r=document.createElement('div');r.className='urow';const t=document.createElement('span');t.textContent=g.name.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g,'$1 $2');const v=document.createElement('b');
    v.textContent=typeof g.value=='boolean'?(g.value?'On':'Off'):typeof g.value=='number'&&!Number.isInteger(g.value)?+g.value.toFixed(3):g.value;r.title='id '+g.id;r.append(t,v);d.appendChild(r)});e.appendChild(d)}
  else if(j.note){const p=document.createElement('p');p.textContent=j.note;e.appendChild(p)}
  loadUndo()}).catch(()=>{e.innerHTML='<p>Could not read them.</p>'})}
-let GN={};function gname(id){return GN[id]}
+let GN={},GD={};function gname(id){return GN[id]}
+function glabel(id,v){const g=GD[id];if(!g||!g.choices)return v;const k=g.type=='bool'?(v?1:0):v-g.min;return g.choices[k]!=null?g.choices[k]:v}
 function renderIrs(){const e=$('irList'),s=$('irSlot');if(!e)return;e.innerHTML='';
  if(!IRS.loaded){e.innerHTML='<p>Reading…</p>';return}if(!IRS.length)e.innerHTML='<p>No IRs stored.</p>';
  IRS.forEach(x=>{const r=document.createElement('div');r.className='urow';const t=document.createElement('span');t.style.flex='1';t.textContent=x.slot+'  '+x.name;

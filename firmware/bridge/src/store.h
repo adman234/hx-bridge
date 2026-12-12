@@ -64,17 +64,26 @@ struct GlobalVal {
 };
 int readAllGlobals(GlobalVal *out, int max);
 
-// Global settings the bridge may write: only these (known id, type and safe range). Any id can
-// be read. More get added once the Stomp's own Global Settings screens are mapped to ids.
+// Global settings the bridge may write: only these (known id, type and range; the Stomp XL's
+// Global Settings screens, mapped knob by knob). Any id can be read.
 struct GlobalDef {
   uint16_t id;
-  const char *name;
-  uint8_t vtype;  // 0 int, 1 float, 2 bool
+  const char *name;   // as the Stomp's screen names it
+  uint8_t vtype;      // 0 int, 1 float, 2 bool
   float min, max;
   const char *unit;
+  const char *group;  // the Global Settings submenu
+  const char *choices;  // comma-separated labels for min..max (bool: off,on), or nullptr for a number
+  float step;         // float values are rounded to this (0 = any)
 };
 const GlobalDef *globalDef(uint16_t id);
 const GlobalDef *globalDefs(int *n);
+// The label for value v ("" when the def has no choices or v is out of range).
+const char *globalLabel(const GlobalDef *d, float v, char *out, size_t cap);
+// The value for a label (case-insensitive); false when no choice matches.
+bool globalChoice(const GlobalDef *d, const char *label, float *v);
+// "Name = label" or "Name = 12.3 unit" for messages.
+void globalDescribe(const GlobalDef *d, float v, char *out, size_t cap);
 
 // Impulse responses. The Stomp stores IR_SLOTS fixed-length IRs of IR_SAMPLES float32 samples
 // (48 kHz); presets refer to one by the md5 of those 8192 bytes, not by its slot. op 11 reads an

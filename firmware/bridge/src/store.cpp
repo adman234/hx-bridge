@@ -1,6 +1,8 @@
 #include "store.h"
 
 #include <LittleFS.h>
+#include <math.h>
+#include <strings.h>
 
 #include <vector>
 
@@ -451,7 +453,8 @@ static int undoOne(const UndoInfo &u, const uint8_t *blob, const char *what, cha
     st = writeGlobal(u.id, u.vtype, u.value);
     const GlobalDef *gd = globalDef(u.id);
     const char *gn = gd ? gd->name : models::globalName(u.id);
-    if (st == 0 && gn) snprintf(msg, cap, "%s = %g", gn, u.value);
+    if (st == 0 && gd) globalDescribe(gd, u.value, msg, cap);
+    else if (st == 0 && gn) snprintf(msg, cap, "%s = %g", gn, u.value);
     else if (st == 0) snprintf(msg, cap, "global setting %u = %g", u.id, u.value);
     else snprintf(msg, cap, "writing global setting %u failed (%d)", u.id, st);
   } else if (u.kind == U_IR) {
@@ -518,21 +521,68 @@ int undo(uint32_t seq, char *msg, size_t cap) {
 
 // ---------------------------------------------------------------- global settings
 
-// Global EQ ids follow op 76's value order (190 low freq ... 200 high cut); checked against op 76.
+// Ids, types and ranges were mapped on the Stomp XL itself: every Global Settings knob swept end to end
+// while notification 22 logged the id and value (docs/protocol-notes.md). Labels are the screen's, in
+// knob order from fully left (= min, or false). Global EQ ids follow op 76's value order (checked).
+#define OFFON "Off,On"
+#define OUTS "Off,MIDI,USB,MIDI/USB"
+#define FSFN(n) "TAP/Tuner,Stomp " n ",Bank Up,Bank Down,Preset Up,Preset Down,Snapshot Up,Snapshot Down,All Bypass,Toggle EXP"
 static const GlobalDef DEFS[] = {
-    {16, "Tempo", 1, 30, 240, "BPM"},
-    {190, "Global EQ Low Freq", 1, 20, 20000, "Hz"},
-    {191, "Global EQ Low Q", 1, 0.1f, 10, ""},
-    {192, "Global EQ Low Gain", 1, -12, 12, "dB"},
-    {193, "Global EQ Mid Freq", 1, 20, 20000, "Hz"},
-    {194, "Global EQ Mid Q", 1, 0.1f, 10, ""},
-    {195, "Global EQ Mid Gain", 1, -12, 12, "dB"},
-    {196, "Global EQ High Freq", 1, 20, 20000, "Hz"},
-    {197, "Global EQ High Q", 1, 0.1f, 10, ""},
-    {198, "Global EQ High Gain", 1, -12, 12, "dB"},
-    {199, "Global EQ Low Cut", 1, 19.9f, 20100, "Hz"},
-    {200, "Global EQ High Cut", 1, 19.9f, 20100, "Hz"},
-    {203, "Global EQ On", 2, 0, 1, ""},  // = op 76 key 63 (checked by toggling it)
+    {31, "Input Level", 2, 0, 1, "", "Ins/Outs", "Inst,Line", 0},
+    {94, "Output Level", 2, 0, 1, "", "Ins/Outs", "Inst,Line", 0},
+    {2, "Send/Return L", 2, 0, 1, "", "Ins/Outs", "Inst,Line", 0},
+    {3, "Send/Return R", 2, 0, 1, "", "Ins/Outs", "Inst,Line", 0},
+    {154, "Return Type", 0, 0, 1, "", "Ins/Outs", "Return,Aux In", 0},
+    {153, "USB In 1/2 Trim", 1, -60, 18, "dB", "Ins/Outs", nullptr, 0.1f},
+    {158, "Phones Monitor", 0, 1, 2, "", "Ins/Outs", "Main L/R,Send", 0},
+    {156, "Volume Controls", 0, 1, 2, "", "Ins/Outs", "Phones,Main+HP", 0},
+    {81, "Bypass Type", 2, 0, 1, "", "Preferences", "Analog,DSP", 0},
+    {73, "Snapshot Edits", 0, 0, 1, "", "Preferences", "Recall,Discard", 0},
+    {65, "Tempo Pitch", 2, 0, 1, "", "Preferences", "Authentic,Transparent", 0},
+    {95, "EXP/FS Tip", 2, 0, 1, "", "Preferences", "EXP 1,FS7", 0},
+    {96, "EXP/FS Ring", 2, 0, 1, "", "Preferences", "EXP 2,FS8", 0},
+    {68, "Tip Polarity", 0, 0, 1, "", "Preferences", "Normal,Inverted", 0},
+    {69, "Ring Polarity", 0, 0, 1, "", "Preferences", "Normal,Inverted", 0},
+    {27, "Preset Numbering", 2, 0, 1, "", "Preferences", "01A-32D,000-127", 0},  // false = 01A (seen on the screen)
+    {103, "Snapshot Reselect", 0, 0, 1, "", "Preferences", "Reload,Toggle Previous", 0},
+    {127, "Auto In-Z", 0, 0, 1, "", "Preferences", "First,Enabled", 0},
+    {136, "Link Dual Cabs", 0, 0, 1, "", "Preferences", OFFON, 0},
+    {17, "Stomp Select", 0, 0, 3, "", "Footswitches", "Off,Touch,Press,Both", 0},
+    {19, "Stomp Mode", 0, 0, 1, "", "Footswitches", "4 Switch,6 Switch", 0},
+    {18, "Preset Mode", 0, 0, 1, "", "Footswitches", "Momentary,Latching", 0},
+    {67, "Snapshot Mode", 0, 0, 2, "", "Footswitches", "Momentary,Latching,Toggle", 0},
+    {20, "Up/Down Switches", 0, 0, 2, "", "Footswitches", "Bank,Preset,Snapshot", 0},
+    {117, "Swap Up/Down", 0, 0, 1, "", "Footswitches", OFFON, 0},
+    {129, "TAP Function", 2, 0, 1, "", "Footswitches", "TAP/Tuner,All Bypass", 0},
+    {130, "FS7 Function", 0, 0, 9, "", "Footswitches", FSFN("7"), 0},
+    {131, "FS8 Function", 0, 0, 9, "", "Footswitches", FSFN("8"), 0},
+    {66, "EXP 1 Position", 0, 0, 2, "", "EXP Pedals", "Snapshot,Preset,Global", 0},
+    {71, "EXP 2 Position", 0, 0, 2, "", "EXP Pedals", "Snapshot,Preset,Global", 0},
+    {9, "MIDI Base Channel", 0, 0, 16, "", "MIDI/Tempo", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,Omni", 0},
+    {10, "MIDI Thru", 2, 0, 1, "", "MIDI/Tempo", OFFON, 0},
+    {13, "Rx MIDI Clock", 0, 0, 3, "", "MIDI/Tempo", "Off,MIDI,USB,Auto", 0},
+    {76, "Tx MIDI Clock", 0, 0, 3, "", "MIDI/Tempo", OUTS, 0},
+    {14, "Tempo Select", 0, 0, 2, "", "MIDI/Tempo", "Snapshot,Preset,Global", 0},
+    {15, "Global BPM", 1, 30, 240, "BPM", "MIDI/Tempo", nullptr, 0},  // no step: tap tempo sets any value
+    {16, "Tempo", 1, 30, 240, "BPM", "MIDI/Tempo", nullptr, 0},
+    {11, "USB MIDI", 2, 0, 1, "", "MIDI/Tempo", OFFON, 0},
+    {12, "MIDI PC Rx", 0, 0, 3, "", "MIDI/Tempo", OUTS, 0},
+    {77, "MIDI PC Tx", 0, 0, 3, "", "MIDI/Tempo", OUTS, 0},
+    {25, "LED Rings", 2, 0, 1, "", "Displays", "Off/Brt,Dim/Brt", 0},
+    {26, "Tap LED", 2, 0, 1, "", "Displays", OFFON, 0},
+    {86, "Tuner Reference", 1, 425, 455, "Hz", "Tuner", nullptr, 1},
+    {190, "Global EQ Low Freq", 1, 20, 20000, "Hz", "Global EQ", nullptr, 0},
+    {191, "Global EQ Low Q", 1, 0.1f, 10, "", "Global EQ", nullptr, 0},
+    {192, "Global EQ Low Gain", 1, -12, 12, "dB", "Global EQ", nullptr, 0},
+    {193, "Global EQ Mid Freq", 1, 20, 20000, "Hz", "Global EQ", nullptr, 0},
+    {194, "Global EQ Mid Q", 1, 0.1f, 10, "", "Global EQ", nullptr, 0},
+    {195, "Global EQ Mid Gain", 1, -12, 12, "dB", "Global EQ", nullptr, 0},
+    {196, "Global EQ High Freq", 1, 20, 20000, "Hz", "Global EQ", nullptr, 0},
+    {197, "Global EQ High Q", 1, 0.1f, 10, "", "Global EQ", nullptr, 0},
+    {198, "Global EQ High Gain", 1, -12, 12, "dB", "Global EQ", nullptr, 0},
+    {199, "Global EQ Low Cut", 1, 19.9f, 20100, "Hz", "Global EQ", nullptr, 0},
+    {200, "Global EQ High Cut", 1, 19.9f, 20100, "Hz", "Global EQ", nullptr, 0},
+    {203, "Global EQ On", 2, 0, 1, "", "Global EQ", OFFON, 0},  // = op 76 key 63 (checked by toggling it)
 };
 const GlobalDef *globalDef(uint16_t id) {
   for (auto &d : DEFS)
@@ -542,6 +592,46 @@ const GlobalDef *globalDef(uint16_t id) {
 const GlobalDef *globalDefs(int *n) {
   *n = sizeof DEFS / sizeof DEFS[0];
   return DEFS;
+}
+
+// The idx-th comma-separated label of d->choices into out; false when there is none.
+static bool nthChoice(const GlobalDef *d, int idx, char *out, size_t cap) {
+  if (cap) out[0] = 0;
+  if (!d || !d->choices || idx < 0) return false;
+  const char *p = d->choices;
+  for (int i = 0; i < idx; i++) {
+    p = strchr(p, ',');
+    if (!p) return false;
+    p++;
+  }
+  const char *e = strchr(p, ',');
+  size_t n = e ? (size_t)(e - p) : strlen(p);
+  if (n >= cap) n = cap - 1;
+  memcpy(out, p, n);
+  out[n] = 0;
+  return true;
+}
+static int choiceIndex(const GlobalDef *d, float v) { return d->vtype == 2 ? (v != 0) : (int)lroundf(v - d->min); }
+
+const char *globalLabel(const GlobalDef *d, float v, char *out, size_t cap) {
+  nthChoice(d, d ? choiceIndex(d, v) : -1, out, cap);
+  return out;
+}
+
+bool globalChoice(const GlobalDef *d, const char *label, float *v) {
+  char c[32];
+  for (int i = 0; nthChoice(d, i, c, sizeof c); i++)
+    if (!strcasecmp(c, label)) {
+      *v = d->vtype == 2 ? (float)(i != 0) : d->min + i;
+      return true;
+    }
+  return false;
+}
+
+void globalDescribe(const GlobalDef *d, float v, char *out, size_t cap) {
+  char l[32];
+  if (*globalLabel(d, v, l, sizeof l)) snprintf(out, cap, "%s = %s", d->name, l);
+  else snprintf(out, cap, "%s = %g%s%s", d->name, v, *d->unit ? " " : "", d->unit);
 }
 
 int readGlobal(uint16_t id, uint8_t *vtype, float *value) {

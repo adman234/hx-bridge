@@ -12,6 +12,10 @@
 #include "usbhost.h"
 #include "web.h"
 
+// The global settings as C_GALL last read them; notification 22 keeps them current.
+static store::GlobalVal gvals[200];
+static int nG = 0;
+
 namespace st {
 State S;
 static SemaphoreHandle_t mux = xSemaphoreCreateMutex();
@@ -434,7 +438,23 @@ static void onNotify(int ev, mpack_node_t p, mpack_node_t whole) {
         }));
       break;
     }
-    case 22:  // setting changed
+    case 22: {  // setting changed (from here, HX Edit or the Stomp's own Global Settings screens)
+      int id = mpInt(mpGet(p, 118), -1);
+      mpack_node_t val = mpGet(p, 119);
+      const char *gn = models::globalName(id);
+      char vs[24];
+      switch (mpType(val)) {
+        case mpack_type_bool: strlcpy(vs, mpack_node_bool(val) ? "true" : "false", sizeof vs); break;
+        case mpack_type_float: case mpack_type_double: snprintf(vs, sizeof vs, "%g", mpFloat(val)); break;
+        case mpack_type_int: case mpack_type_uint: snprintf(vs, sizeof vs, "%ld", mpInt(val)); break;
+        default: strlcpy(vs, "?", sizeof vs); break;
+      }
+      logf("setting %d %s = %s", id, gn ? gn : "(unnamed)", vs);
+      lock();
+      for (int i = 0; i < nG; i++)
+        if (gvals[i].id == id) gvals[i].value = atof(vs[0] == 't' ? "1" : vs[0] == 'f' ? "0" : vs);
+      unlock();
+    }
       if (mpInt(mpGet(p, 118), -1) == 16) {
         float tempo = mpFloat(mpGet(p, 119));
         lock();
@@ -559,8 +579,6 @@ size_t xferLen = 0;
 static store::IrInfo irs[store::IR_SLOTS];
 static int nIrs = -1;
 
-static store::GlobalVal gvals[200];
-static int nG = 0;
 int globalCache(store::GlobalVal *out, int max) {
   lock();
   int n = min(nG, max);
@@ -1012,7 +1030,9 @@ static void runCommand(const Cmd &c) {
     case C_GSET: {
       const store::GlobalDef *d = store::globalDef(c.a);
       if (!d) { finish(c, -1, "global setting %d is not in the bridge's table of writable settings", c.a); break; }
-      if (!(c.v >= d->min && c.v <= d->max)) { finish(c, -1, "%s: %g is outside %g..%g", d->name, c.v, d->min, d->max); break; }
+      float want = d->vtype == 1 && d->step > 0 ? roundf(c.v / d->step) * d->step : c.v;
+      if (!(want >= d->min && want <= d->max)) { finish(c, -1, "%s: %g is outside %g..%g", d->name, want, d->min, d->max); break; }
+      if (d->vtype != 1 && want != floorf(want)) { finish(c, -1, "%s: %g is not a whole number", d->name, want); break; }
       uint8_t vt;
       float old;
       if (store::readGlobal(c.a, &vt, &old) != 0) { finish(c, -1, "%s: could not read the current value; nothing changed", d->name); break; }
@@ -1020,12 +1040,14 @@ static void runCommand(const Cmd &c) {
       char what[40];
       snprintf(what, sizeof what, "set %s", d->name);
       if (!store::rememberGlobal(c.a, vt, old, what)) { finish(c, -1, "%s: could not write the undo entry; nothing changed", d->name); break; }
-      int st = store::writeGlobal(c.a, vt, c.v);
+      int st = store::writeGlobal(c.a, vt, want);
       float now = old;
       store::readGlobal(c.a, &vt, &now);
-      if (st == 0 && vt == 2) finish(c, 0, "%s: %s -> %s", d->name, old ? "On" : "Off", now ? "On" : "Off");
+      char lo[32], ln[32];
+      if (st == 0 && *store::globalLabel(d, old, lo, sizeof lo) && *store::globalLabel(d, now, ln, sizeof ln))
+        finish(c, 0, "%s: %s -> %s", d->name, lo, ln);
       else if (st == 0) finish(c, 0, "%s: %g -> %g %s", d->name, old, now, d->unit);
-      else finish(c, -1, "%s: the Stomp refused %g (%d)", d->name, c.v, st);
+      else finish(c, -1, "%s: the Stomp refused %g (%d)", d->name, want, st);
       break;
     }
     case C_REFRESH:

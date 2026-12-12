@@ -1,0 +1,44 @@
+# Second pass: the option names for each value (the first pass, settings-map, gave the ids and
+# value ranges). For each knob named, turn it all the way LEFT, then click right one step at a time
+# and press n to type what the screen shows at each step, left to right, separated by commas
+# (e.g. "Inst, Line"). Put each knob back where it was afterwards. One knob per step.
+#   .\tools\settings_map.ps1 -Session settings-labels -Bridge 192.168.50.190
+# Format: label | what to do
+open | On the Stomp: Menu (PAGE< + PAGE>) > Global Settings > Ins/Outs. For each step below: far left, then step right; press n and type the names in order
+in-level | Ins/Outs page 1, knob 1 (Input Level): 2 positions
+out-level | Ins/Outs page 1, knob 2 (Output Level): 2 positions
+sr-l | Ins/Outs page 1, knob 3 (Send/Return L): 2 positions
+sr-r | Ins/Outs page 2, knob 1 (Send/Return R): 2 positions
+ret-type | Ins/Outs page 2, knob 2 (Return Type): 2 positions
+phones | Ins/Outs page 3, knob 1 (Phones Monitor): 2 or 3 positions
+volume | Ins/Outs page 3, knob 2 (Volume Controls): 2 or 3 positions
+bypass | Preferences page 1, knob 1 (Bypass Type): 2 positions
+snap-edits | Preferences page 1, knob 2 (Snapshot Edits): 2 positions
+tap-pitch | Preferences page 1, knob 3 (Tempo Pitch): 2 positions
+exp-tip | Preferences page 2, knob 1 (EXP/FS Tip): 2 positions
+exp-ring | Preferences page 2, knob 2 (EXP/FS Ring): 2 positions
+tip-pol | Preferences page 2, knob 3 (Tip Polarity): 2 positions
+ring-pol | Preferences page 3, knob 1 (Ring Polarity): 2 positions
+preset-num | Preferences page 3, knob 2 (Preset Number): 2 positions
+reselect | Preferences page 3, knob 3 (Snapshot Reselect): 2 positions
+auto-z | Preferences page 4, knob 1 (Auto In-Z): 2 positions
+p4k2 | Preferences page 4, knob 2: type its NAME first, then its 2 positions
+stomp-sel | Footswitches page 1, knob 1 (Stomp Select): 4 positions
+stomp-mode | Footswitches page 1, knob 2 (Stomp Mode): 2 positions
+preset-mode | Footswitches page 1, knob 3 (Preset Mode): 2 positions
+snap-mode | Footswitches page 2, knob 1 (Snapshot Mode): 3 positions
+updown | Footswitches page 2, knob 2 (Up/Down Switches): 3 positions
+swap | Footswitches page 2, knob 3 (Swap Up/Down): 2 positions
+tap-fn | Footswitches page 3, knob 1 (TAP Function): 2 positions
+fs7 | Footswitches page 3, knob 2 (FS7 Function): 10 positions (FS8 uses the same list; skip it)
+exp-pos | EXP Pedals, knob 1 (EXP 1 Position): 3 positions (EXP 2 uses the same list)
+midi-ch | MIDI/Tempo page 1, knob 1 (MIDI Base Channel): just the far-left and far-right names (17 positions)
+midi-thru | MIDI/Tempo page 1, knob 2 (MIDI Thru): 2 positions
+rx-clock | MIDI/Tempo page 1, knob 3 (Rx MIDI Clock): 4 positions
+tx-clock | MIDI/Tempo page 2, knob 1 (Tx MIDI Clock): 4 positions
+tempo-sel | MIDI/Tempo page 2, knob 2 (Tempo Select): 3 positions
+pc-rx | MIDI/Tempo page 3, knob 2 (MIDI PC Rx): 4 positions
+pc-tx | MIDI/Tempo page 3, knob 3 (MIDI PC Tx): 4 positions
+led-rings | Displays, knob 1 (LED Rings): 2 positions
+tap-led | Displays, knob 2 (Tap LED): 2 positions
+done | Done: back to the home screen

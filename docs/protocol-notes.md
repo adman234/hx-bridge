@@ -203,9 +203,57 @@ After every snapshot change HX Edit reads global setting 73 (value 1), probably 
 
 Global setting ids seen: 15 (40.0), 16 tempo, 21, 27, 28 current preset, 73 (snapshot edits?), 95, 96 (the toggle changed in this session), 129–131, 132, 136, 190 Global EQ low freq, 192 low gain, 199 low cut, 201, 202. A Global EQ drag sends op 25 about 4 times a second.
 
-**Confirmed from the bridge (2026-12-11):** op 24 answers status 0 for ids 0–136, 150–164 and 190–203; values come back as bool, int, float or nil. **190–200 are the 11 Global EQ values in op 76's order**, **203 is Global EQ on/off** (op 76 key 63 follows it), and **op 25 `{118: 16, 119: bpm}` sets the tempo**. The bridge writes only 16, 190–200 and 203, from a table with ranges (`store.cpp`), and keeps the old value in its undo log.
+**Confirmed from the bridge (2026-12-11):** op 24 answers status 0 for ids 0–136, 150–164 and 190–203; values come back as bool, int, float or nil. **190–200 are the 11 Global EQ values in op 76's order**, **203 is Global EQ on/off** (op 76 key 63 follows it), and **op 25 `{118: 16, 119: bpm}` sets the tempo**. The bridge writes only ids in its table with ranges (`store.cpp`; the mapped Global Settings below, 16, 190–200 and 203) and keeps the old value in its undo log.
 
-**All global settings at once, and their names (2026-12-11, HX Edit backup):** op 85 `{}` on the editor channel answers `{104: bin}`, the bin holding a msgpack map `{0: [{150: v}, … {164: v}] DSP, 1: [{190: v}, … {203: v}] Global EQ, 2: [{0: v}, … {136: v}] System, 3: [{0: v}, … {10: v}] Tuner (its own ids), 4: nil}`; unused ids are nil. HX Edit's .hxb backup stores the same values by name (`DSP`, `EQ`, `System`, `Tuner`). The names come from tables in HX Edit.exe: 24-byte records `{name pointer, id, type 0 int / 1 float / 2 bool, float default, int default, flags}` ending at id 0xFFFF; HX Edit picks the table by device id in code (`cmp edi, 0x0021000B; mov edi, table` for the Stomp XL). All 127 backup names matched the op 85 values. Examples: 15 TempoGlobal, 16 TempoPreset, 17 TempoSelect, 22 DisplayMainBrightness, 27 PresetNumbering, 28 LastActivePreset, 67 SnapshotMode, 73 SnapshotEdits, 86 TunerRefFreq, 127 AutoImpedence, 130/131 FS7/FS8Function, 136 LinkDualCabs, 156 MasterVolSelect, 157 MasterVolState, 158 HeadphoneMonitor. HX Edit names both 91 and 92 `TunerString4`. Flag 256 marks device state (LastActivePreset, LastHomeView ...). The tables hold no ranges or option names, so the bridge still writes only the settings above; `tools/make_catalog.py` puts the names into `models.tsv` (G lines, local only), and the page and MCP show the rest read-only.
+**All global settings at once, and their names (2026-12-11, HX Edit backup):** op 85 `{}` on the editor channel answers `{104: bin}`, the bin holding a msgpack map `{0: [{150: v}, … {164: v}] DSP, 1: [{190: v}, … {203: v}] Global EQ, 2: [{0: v}, … {136: v}] System, 3: [{0: v}, … {10: v}] Tuner (its own ids), 4: nil}`; unused ids are nil. HX Edit's .hxb backup stores the same values by name (`DSP`, `EQ`, `System`, `Tuner`). The names come from tables in HX Edit.exe: 24-byte records `{name pointer, id, type 0 int / 1 float / 2 bool, float default, int default, flags}` ending at id 0xFFFF; HX Edit picks the table by device id in code (`cmp edi, 0x0021000B; mov edi, table` for the Stomp XL). All 127 backup names matched the op 85 values. Examples: 15 TempoGlobal, 16 TempoPreset, 17 TempoSelect, 22 DisplayMainBrightness, 27 PresetNumbering, 28 LastActivePreset, 67 SnapshotMode, 73 SnapshotEdits, 86 TunerRefFreq, 127 AutoImpedence, 130/131 FS7/FS8Function, 136 LinkDualCabs, 156 MasterVolSelect, 157 MasterVolState, 158 HeadphoneMonitor. HX Edit names both 91 and 92 `TunerString4`. Flag 256 marks device state (LastActivePreset, LastHomeView ...). The tables hold no ranges or option names (those were mapped on the Stomp, below); `tools/make_catalog.py` puts the names into `models.tsv` (G lines, local only), and the page and MCP show the rest read-only.
+
+**The Global Settings screens, mapped (2026-12-11, `tools/settings_map.ps1`):** each knob of the Stomp XL's Global Settings was swept end to end while the bridge logged notification 22 (`setting <id> <name> = <value>`), and the labels were read off the screen. Fully left is the lowest value (false for a bool). HX Edit's names often differ from the screen's: Input Level is `GuitarPad`, Send/Return L/R are `FX1/FX2InstLine`, Volume Controls is `MasterVolSelect`, Phones Monitor is `HeadphoneMonitor`, the tuner reference (425–455 Hz, whole steps) is `TunerRefFreq`. The second knob on Preferences page 4 (`LinkDualCabs`, Off/On) is not in the manual. Several settings have more positions than the manual lists (Stomp Select 4, Snapshot Mode 3 with Toggle, MIDI Base Channel 17 with Omni). The bridge writes all of these (`store.cpp` DEFS), plus tempo 16 and Global EQ:
+
+| Submenu | Setting (screen name) | id | type | values |
+|---|---|---|---|---|
+| Ins/Outs | Input Level | 31 | bool | false Inst, true Line |
+| Ins/Outs | Output Level | 94 | bool | false Inst, true Line |
+| Ins/Outs | Send/Return L | 2 | bool | false Inst, true Line |
+| Ins/Outs | Send/Return R | 3 | bool | false Inst, true Line |
+| Ins/Outs | Return Type | 154 | int | 0 Return, 1 Aux In |
+| Ins/Outs | USB In 1/2 Trim | 153 | float | -60 to 18 dB |
+| Ins/Outs | Phones Monitor | 158 | int | 1 Main L/R, 2 Send |
+| Ins/Outs | Volume Controls | 156 | int | 1 Phones, 2 Main+HP |
+| Preferences | Bypass Type | 81 | bool | false Analog, true DSP |
+| Preferences | Snapshot Edits | 73 | int | 0 Recall, 1 Discard |
+| Preferences | Tempo Pitch | 65 | bool | false Authentic, true Transparent |
+| Preferences | EXP/FS Tip | 95 | bool | false EXP 1, true FS7 |
+| Preferences | EXP/FS Ring | 96 | bool | false EXP 2, true FS8 |
+| Preferences | Tip Polarity | 68 | int | 0 Normal, 1 Inverted |
+| Preferences | Ring Polarity | 69 | int | 0 Normal, 1 Inverted |
+| Preferences | Preset Numbering | 27 | bool | false 01A-32D, true 000-127 |
+| Preferences | Snapshot Reselect | 103 | int | 0 Reload, 1 Toggle Previous |
+| Preferences | Auto In-Z | 127 | int | 0 First, 1 Enabled |
+| Preferences | Link Dual Cabs | 136 | int | 0 Off, 1 On |
+| Footswitches | Stomp Select | 17 | int | 0 Off, 1 Touch, 2 Press, 3 Both |
+| Footswitches | Stomp Mode | 19 | int | 0 4 Switch, 1 6 Switch |
+| Footswitches | Preset Mode | 18 | int | 0 Momentary, 1 Latching |
+| Footswitches | Snapshot Mode | 67 | int | 0 Momentary, 1 Latching, 2 Toggle |
+| Footswitches | Up/Down Switches | 20 | int | 0 Bank, 1 Preset, 2 Snapshot |
+| Footswitches | Swap Up/Down | 117 | int | 0 Off, 1 On |
+| Footswitches | TAP Function | 129 | bool | false TAP/Tuner, true All Bypass |
+| Footswitches | FS7 Function | 130 | int | 0 TAP/Tuner, 1 Stomp 7, 2 Bank Up, 3 Bank Down, 4 Preset Up, 5 Preset Down, 6 Snapshot Up, 7 Snapshot Down, 8 All Bypass, 9 Toggle EXP |
+| Footswitches | FS8 Function | 131 | int | 0 TAP/Tuner, 1 Stomp 8, 2 Bank Up, 3 Bank Down, 4 Preset Up, 5 Preset Down, 6 Snapshot Up, 7 Snapshot Down, 8 All Bypass, 9 Toggle EXP |
+| EXP Pedals | EXP 1 Position | 66 | int | 0 Snapshot, 1 Preset, 2 Global |
+| EXP Pedals | EXP 2 Position | 71 | int | 0 Snapshot, 1 Preset, 2 Global |
+| MIDI/Tempo | MIDI Base Channel | 9 | int | 0–15 = channel 1–16, 16 Omni |
+| MIDI/Tempo | MIDI Thru | 10 | bool | false Off, true On |
+| MIDI/Tempo | Rx MIDI Clock | 13 | int | 0 Off, 1 MIDI, 2 USB, 3 Auto |
+| MIDI/Tempo | Tx MIDI Clock | 76 | int | 0 Off, 1 MIDI, 2 USB, 3 MIDI/USB |
+| MIDI/Tempo | Tempo Select | 14 | int | 0 Snapshot, 1 Preset, 2 Global |
+| MIDI/Tempo | Global BPM | 15 | float | 30 to 240 BPM |
+| MIDI/Tempo | Tempo | 16 | float | 30 to 240 BPM |
+| MIDI/Tempo | USB MIDI | 11 | bool | false Off, true On |
+| MIDI/Tempo | MIDI PC Rx | 12 | int | 0 Off, 1 MIDI, 2 USB, 3 MIDI/USB |
+| MIDI/Tempo | MIDI PC Tx | 77 | int | 0 Off, 1 MIDI, 2 USB, 3 MIDI/USB |
+| Displays | LED Rings | 25 | bool | false Off/Brt, true Dim/Brt |
+| Displays | Tap LED | 26 | bool | false Off, true On |
+| Tuner | Tuner Reference | 86 | float | 425 to 455 Hz |
 
 HX Edit's .hxb backup (zlib parts in an `AF6L` container): the global settings JSON, every IR as a 48 kHz float WAV, "umds" (1164 per-model user defaults) and all presets as .hlx JSON. It reads them with op 85, op 13/12/11 and op 4 per preset.
 

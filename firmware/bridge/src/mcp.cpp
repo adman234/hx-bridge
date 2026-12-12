@@ -727,11 +727,23 @@ void tSetGlobal(Ctx &x) {
   Cmd c;
   c.kind = C_GSET;
   c.a = x.args["id"] | -1;
-  if (!x.args["value"].is<float>() && !x.args["value"].is<bool>()) {
-    x.fail("value (a number) is required");
+  const store::GlobalDef *d = store::globalDef(c.a);
+  if (x.args["value"].is<const char *>()) {
+    if (!d || !d->choices) {
+      x.fail("value: this setting takes a number, not a label");
+      return;
+    }
+    if (!store::globalChoice(d, x.args["value"].as<const char *>(), &c.v)) {
+      String m = String("value: use one of ") + d->choices;
+      x.fail(m.c_str());
+      return;
+    }
+  } else if (x.args["value"].is<float>() || x.args["value"].is<bool>()) {
+    c.v = x.args["value"].is<bool>() ? (x.args["value"].as<bool>() ? 1.f : 0.f) : x.args["value"].as<float>();
+  } else {
+    x.fail("value (a number, true/false or one of the setting's choices) is required");
     return;
   }
-  c.v = x.args["value"].is<bool>() ? (x.args["value"].as<bool>() ? 1.f : 0.f) : x.args["value"].as<float>();
   runCmd(c, x, 6000);
 }
 
@@ -836,13 +848,15 @@ const Tool TOOLS[] = {
      "walk back through the history). The current content is logged first, so an undo can be undone by its seq.",
      R"({"type":"object","properties":{"seq":{"type":"integer","minimum":1}}})", tUndo, false, true},
     {"get_globals",
-     "The global settings the bridge can change ('globals': current values, ranges and units), and every other "
-     "named device setting with its value ('settings', read-only: names as HX Edit stores them, e.g. TunerRefFreq).",
+     "The global settings the bridge can change ('globals': every Global Settings screen of the Stomp XL plus Global EQ, "
+     "grouped by submenu, with type, range, unit, the choices of a list setting and its current value and label), and every "
+     "other named device setting with its value ('settings', read-only: names as HX Edit stores them).",
      S_NONE, tGetGlobals, true},
     {"set_global",
-     "Change a global setting (id from get_globals; only those are allowed, within their range). The old value goes "
-     "to the undo log. Global settings affect every preset.",
-     R"({"type":"object","properties":{"id":{"type":"integer"},"value":{"type":["number","boolean"]}},"required":["id","value"]})",
+     "Change a global setting (id from get_globals; only those are allowed, within their range). value is a number, "
+     "true/false, or one of the setting's choices by label (e.g. 'Latching'). The old value goes to the undo log. "
+     "Global settings affect every preset; some change how the Stomp's footswitches, pedal jack and MIDI behave.",
+     R"({"type":"object","properties":{"id":{"type":"integer"},"value":{"type":["number","boolean","string"]}},"required":["id","value"]})",
      tSetGlobal, false, true},
     {"list_irs",
      "The impulse responses stored on the Stomp: slot (1-128), name and md5. An IR block (IR 1024/2048) picks one with "

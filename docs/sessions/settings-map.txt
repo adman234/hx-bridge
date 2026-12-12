@@ -1,0 +1,27 @@
+# Map the Stomp's Global Settings to the bridge's setting ids and values (no cable swap: the bridge
+# watches notification 22 while the settings change on the Stomp itself). Run with
+#   .\tools\settings_map.ps1 -Session settings-map
+# For each page: sweep every knob on it from far LEFT, one click at a time, to far RIGHT. Don't put
+# anything back: Claude restores every setting from a snapshot afterwards. The expected options
+# (from the owner's manual) are listed left to right; press n to note any that look different.
+# Format: label | what to do
+open | On the Stomp: press PAGE< and PAGE> together (Menu), then Global Settings. Turn the Upper Knob to Ins/Outs. (Turn speakers/amp down for this session.)
+insouts1 | Ins/Outs page 1: sweep knobs 1-3 (Input Level, Output Level, Send/Return L: Inst / Line)
+insouts2 | Press PAGE>. Ins/Outs page 2: sweep knob 1 (Send/Return R: Inst / Line) and knob 2 (Return Type). Leave knob 3 (USB trim)
+insouts3 | Press PAGE>. Ins/Outs page 3: sweep knob 1 (Phones Monitor) and knob 2 (Volume Controls: Main+HP / Phones ...)
+prefs1 | Upper Knob to Preferences. Page 1: sweep knobs 1-3 (Bypass Type: Analog / DSP; Snapshot Edits: Recall / Discard; Tempo Pitch: Authentic / Transparent)
+prefs2 | Press PAGE>. Preferences page 2: sweep knobs 1-3 (EXP/FS Tip: EXP 1 / FS7; EXP/FS Ring: EXP 2 / FS8; Tip Polarity: Normal / Invert)
+prefs3 | Press PAGE>. Preferences page 3: sweep knobs 1-3 (Ring Polarity; Preset Number: 01A-32D / 000-127; Snapshot Reselect: Reload / Toggle Previous)
+prefs4 | Press PAGE>. Preferences page 4: sweep knob 1 (Auto In-Z: First / Enabled)
+fs1 | Upper Knob to Footswitches. Page 1: sweep knobs 1-3 (Stomp Select: Touch / Press / Both; Stomp Mode: 6 Switch / 4 Switch; Preset Mode: Momentary / Latching)
+fs2 | Press PAGE>. Footswitches page 2: sweep knobs 1-3 (Snapshot Mode: Momentary / Latching; Up/Down Switches: Banks / Presets / Snapshots; Swap Up/Down: Off / On)
+fs3 | Press PAGE>. Footswitches page 3: sweep knob 1 (TAP Function: TAP/Tuner / All Bypass) only
+fs7 | Same page, knob 2 (FS7 Function): sweep it slowly, and press n to type the option names in order (left to right) if you can
+fs8 | Same page, knob 3 (FS8 Function): sweep it (no need to type the names again if they match FS7)
+exp | Upper Knob to EXP Pedals: sweep knobs 1-2 (EXP 1 Position, EXP 2 Position: Snapshot / Preset / Global)
+midi1 | Upper Knob to MIDI/Tempo. Page 1: sweep knob 1 (MIDI Base Channel) just 3 clicks right from far left, knob 2 (MIDI Thru: Off / On) and knob 3 (Rx MIDI Clock)
+midi2 | Press PAGE>. MIDI/Tempo page 2: sweep knob 1 (Tx MIDI Clock) and knob 2 (Tempo Select: Snapshot / Preset / Global). Leave knob 3 (BPM)
+midi3 | Press PAGE>. MIDI/Tempo page 3: sweep knobs 2-3 (MIDI PC Rx, MIDI PC Tx). Leave knob 1 (USB MIDI) alone
+displays | Upper Knob to Displays: sweep knobs 1-2 (LED Rings: Dim/Brt / Off/Brt; Tap LED: On / Off)
+tuner | Exit the menu (HOME). Hold TAP to open the tuner. Turn the Reference Frequency knob all the way left, then all the way right then set it back to 440 Hz (any other tuner settings: sweep them too, put them back, and press n to name them). Then exit the tuner
+done | That's all: leave the Stomp on the home screen. Claude puts every setting back now

@@ -163,35 +163,55 @@ String irsJson(bool refresh) {
 }
 
 String globalsJson() {
-  int n;
-  const store::GlobalDef *defs = store::globalDefs(&n);
   JsonDocument d;
-  JsonArray a = d["globals"].to<JsonArray>();
-  for (int i = 0; i < n; i++) {
-    JsonObject o = a.add<JsonObject>();
-    o["id"] = defs[i].id;
-    o["name"] = defs[i].name;
-    o["min"] = defs[i].min;
-    o["max"] = defs[i].max;
-    o["unit"] = defs[i].unit;
-    Cmd c;
-    c.kind = C_GREAD;
-    c.a = defs[i].id;
-    int st;
-    String msg;
-    if (bridgeRun(c, 3000, st, msg) && st >= 0) {
-      int sp = msg.lastIndexOf(' ');
-      o["value"] = msg.substring(sp + 1).toFloat();
-    }
-  }
-  // Every other named setting, read-only (names from HX Edit's table, in models.tsv).
+  // One op 85 read gets every value; ids it doesn't report fall back to a single read.
   Cmd c;
   c.kind = C_GALL;
   int st;
   String msg;
-  if (bridgeRun(c, 5000, st, msg) && st >= 0) {
-    static store::GlobalVal v[200];
-    int nv = globalCache(v, 200);
+  static store::GlobalVal v[200];
+  int nv = bridgeRun(c, 5000, st, msg) && st >= 0 ? globalCache(v, 200) : 0;
+  int n;
+  const store::GlobalDef *defs = store::globalDefs(&n);
+  JsonArray a = d["globals"].to<JsonArray>();
+  for (int i = 0; i < n; i++) {
+    const store::GlobalDef &g = defs[i];
+    JsonObject o = a.add<JsonObject>();
+    o["id"] = g.id;
+    o["name"] = g.name;
+    o["group"] = g.group;
+    o["type"] = g.vtype == 2 ? "bool" : g.vtype == 0 ? "int" : "float";
+    o["min"] = g.min;
+    o["max"] = g.max;
+    if (*g.unit) o["unit"] = g.unit;
+    if (g.step > 0) o["step"] = g.step;
+    if (g.choices) {
+      JsonArray ch = o["choices"].to<JsonArray>();
+      char l[32];
+      for (int k = 0; k <= (int)(g.max - g.min); k++) ch.add(String(store::globalLabel(&g, g.min + k, l, sizeof l)));
+    }
+    bool have = false;
+    float val = 0;
+    for (int k = 0; k < nv; k++)
+      if (v[k].id == g.id) { have = true; val = v[k].value; break; }
+    if (!have) {
+      Cmd r;
+      r.kind = C_GREAD;
+      r.a = g.id;
+      if (bridgeRun(r, 3000, st, msg) && st >= 0) {
+        have = true;
+        val = msg.substring(msg.lastIndexOf(' ') + 1).toFloat();
+      }
+    }
+    if (!have) continue;
+    if (g.vtype == 2) o["value"] = val != 0;
+    else if (g.vtype == 0) o["value"] = (long)lroundf(val);
+    else o["value"] = val;
+    char l[32];
+    if (*store::globalLabel(&g, val, l, sizeof l)) o["label"] = String(l);
+  }
+  // Every other named setting, read-only (names from HX Edit's table, in models.tsv).
+  if (nv) {
     JsonArray s = d["settings"].to<JsonArray>();
     for (int i = 0; i < nv; i++) {
       const char *nm = models::globalName(v[i].id);
@@ -267,6 +287,7 @@ static void onWsMessage(AsyncWebSocketClient *client, const char *data, size_t l
     c.a = d["id"] | -1;
     c.v = d["v"].is<bool>() ? (d["v"].as<bool>() ? 1.f : 0.f) : d["v"].as<float>();
     if (c.a < 0) return;
+    if (d["v"].is<const char *>() && !store::globalChoice(store::globalDef(c.a), d["v"].as<const char *>(), &c.v)) return;
   } else {
     return;
   }
