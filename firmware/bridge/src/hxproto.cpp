@@ -216,6 +216,8 @@ void keepalives() {
   uint32_t now = millis();
   for (Channel *c : ALL)
     if (c->up && !c->mute && now - c->lastKeepalive >= 1000) {
+      if (now - c->lastKeepalive > 1600 && c->lastKeepalive > c->openedAt)
+        logf("%s: keepalive %lu ms late (seq %u, rx %lu)", c->name, (unsigned long)(now - c->lastKeepalive - 1000), c->seq, (unsigned long)c->rx);
       c->lastKeepalive = now;
       send(*c, 0x10, nullptr, 0);
     }

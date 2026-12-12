@@ -84,10 +84,10 @@ bool parseM(const String &l, int &id, MInfo &m) {
 
 // One pass over models.tsv: the M lines for these ids, then the D lines they use.
 void loadInfo(const std::vector<int> &ids, std::map<int, MInfo> &ms, std::map<String, DInfo> &ds) {
-  File f = LittleFS.open(models::PATH, "r");
+  models::Lines f(models::PATH);
   if (!f) return;
-  while (f.available()) {
-    String l = f.readStringUntil('\n');
+  String l;
+  while (f.next(l)) {
     if (l.length() < 3) continue;
     if (l[0] == 'M') {
       int a = l.indexOf('\t', 2);

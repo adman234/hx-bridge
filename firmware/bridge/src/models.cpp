@@ -6,6 +6,26 @@
 
 namespace models {
 
+bool Lines::next(String &l) {
+  l = "";
+  for (;;) {
+    if (i >= n) {
+      if (!f) return l.length() > 0;
+      n = f.read(buf, sizeof buf);
+      i = 0;
+      if (n == 0) return l.length() > 0;
+    }
+    size_t j = i;
+    while (j < n && buf[j] != '\n') j++;
+    l.concat((const char *)buf + i, j - i);
+    if (j < n) {
+      i = j + 1;
+      return true;
+    }
+    i = n;
+  }
+}
+
 static uint8_t kinds[MAX_ID];
 static int n = 0;
 
@@ -22,10 +42,10 @@ void begin() {
   memset(kinds, 255, sizeof kinds);
   n = 0;
   ng = 0;
-  File f = LittleFS.open(PATH, "r");
+  Lines f(PATH);
   if (!f) return;
-  while (f.available()) {
-    String l = f.readStringUntil('\n');
+  String l;
+  while (f.next(l)) {
     if (l.length() >= 4 && l[0] == 'G' && ng < MAX_G) {  // G id name type flags
       int a = l.indexOf('\t', 2), b = l.indexOf('\t', a + 1), c = l.indexOf('\t', b + 1);
       if (a < 0 || b < 0) continue;
@@ -66,11 +86,11 @@ int count() { return n; }
 int kind(int id) { return id >= 0 && id < MAX_ID && kinds[id] != 255 ? kinds[id] : -1; }
 
 bool line(char type, const char *key, String &out) {
-  File f = LittleFS.open(PATH, "r");
+  Lines f(PATH);
   if (!f) return false;
   String pre = String(type) + "\t" + key + "\t";
-  while (f.available()) {
-    String l = f.readStringUntil('\n');
+  String l;
+  while (f.next(l)) {
     if (l.startsWith(pre)) {
       out = l;
       return true;
@@ -80,12 +100,12 @@ bool line(char type, const char *key, String &out) {
 }
 
 void search(const char *q, const std::function<bool(const String &)> &fn) {
-  File f = LittleFS.open(PATH, "r");
+  Lines f(PATH);
   if (!f) return;
   String needle(q);
   needle.toLowerCase();
-  while (f.available()) {
-    String l = f.readStringUntil('\n');
+  String l;
+  while (f.next(l)) {
     if (l.length() < 4 || l[0] != 'M') continue;
     int t1 = l.indexOf('\t', 2), t2 = l.indexOf('\t', t1 + 1), t3 = l.indexOf('\t', t2 + 1), t4 = l.indexOf('\t', t3 + 1);
     if (t4 < 0) continue;

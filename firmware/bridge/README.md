@@ -105,5 +105,4 @@ Add it to Claude Code: `claude mcp add --transport http hx-bridge http://hx-brid
 - Params the catalog has no name or type for (Multi-Head's #9–#13: one bool and four values at −120) are hidden on the page and in MCP. HX Edit doesn't show or export them either (checked with an `.hlx` export, 2026-12-11).
 - Settings that aren't on the Stomp's Global Settings screens (display brightness, device state and the like) stay read-only.
 - No auth on `/mcp` or the page; LAN only.
-- Two long transfers within a few seconds (two edit-buffer reads, or a preview then a read) make the Stomp's USB side go quiet for about 8 s; the bridge reopens the channels by itself. Space them out until this is fixed.
 - Setup/flash site, fallback-AP logic (the AP is simply always on).

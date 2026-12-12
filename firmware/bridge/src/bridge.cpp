@@ -1245,7 +1245,8 @@ static void health() {
     now = millis();
     int32_t silent = (int32_t)(now - c->lastRx);
     if (c->up && (c->fails >= 2 || (c->keepalivesIn > 0 && silent > 8000))) {
-      logf("%s channel stopped answering (fails %d, silent %ld ms); reopening", c->name, c->fails, (long)silent);
+      logf("%s channel stopped answering (fails %d, silent %ld ms, seq %u, rx %lu, device has %lu, sent %lu); reopening", c->name, c->fails,
+           (long)silent, c->seq, (unsigned long)c->rx, (unsigned long)(c->lastAckArg - 0x1000), (unsigned long)c->txCount);
       c->up = false;
       c->retryAt = now;
       changed = true;

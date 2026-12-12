@@ -6,6 +6,7 @@
 // "G<TAB>id<TAB>name<TAB>type<TAB>flags": the names of the global settings (HX Edit's table for the
 // Stomp XL; type 0 int, 1 float, 2 bool; flags 256 = state the device keeps, not a setting).
 #include <Arduino.h>
+#include <LittleFS.h>
 
 #include <functional>
 
@@ -23,6 +24,21 @@ bool line(char type, const char *key, String &out);  // the M line for an id ("8
 // Global setting names from the G lines (nullptr = not named).
 const char *globalName(int id);
 int globalFlags(int id);  // -1 = not named
+
+// Reads a LittleFS file line by line through a 1 KB buffer. File::readStringUntil goes a byte at a
+// time: 3.4 s for models.tsv (300 KB), long enough to starve the USB task and make the Stomp drop
+// its channels.
+class Lines {
+public:
+  explicit Lines(const char *path) : f(LittleFS.open(path, "r")) {}
+  explicit operator bool() const { return (bool)f; }
+  bool next(String &l);  // false at the end of the file
+
+private:
+  File f;
+  uint8_t buf[1024];
+  size_t n = 0, i = 0;
+};
 
 // Calls fn for each M line whose name or category contains q (case-insensitive); fn returns false to stop.
 void search(const char *q, const std::function<bool(const String &)> &fn);
