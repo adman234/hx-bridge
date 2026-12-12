@@ -29,6 +29,8 @@ cd ..\..
 
 The first flash goes over USB: hold BOOT while plugging the XIAO into the PC, then `pio run -t upload`. Wiring and power are in [firmware/fs-test/README.md](firmware/fs-test/README.md).
 
+Network: with no home Wi-Fi saved, or after 20 s without it, the bridge opens its own access point "HX-Bridge" (password `hxbridge`, page at http://192.168.4.1/); it closes again once home Wi-Fi has been up for a minute and nobody is connected to it. Settings → Home Wi-Fi and Settings → Name and access point change the home network, the bridge's name (`<name>.local`) and the access point's name and password. Each form saves only its own fields and refuses invalid values without saving anything. `/update` answers OK only after the whole firmware file was written and accepted.
+
 ## Capture setup (Windows)
 
 Done once already: Wireshark 4.6 + USBPcap 1.5.4 (winget), USBPcapCMD added to Wireshark's extcap, and the venv. **Reboot once after installing USBPcap** before capturing.

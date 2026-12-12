@@ -127,6 +127,8 @@ a{color:var(--acc)}
 <section><h3>Connection</h3><p id="connInfo"></p><button class="btn sec" id="refresh">Re-read presets</button></section>
 <section><h3>Home Wi-Fi</h3><p id="wifiInfo"></p>
 <form method="post" action="/wifi" style="display:flex;flex-direction:column;gap:8px"><input type="text" name="ssid" placeholder="Wi-Fi name" autocomplete="off"><input type="password" name="pass" placeholder="Password"><button class="btn">Save and restart</button></form></section>
+<section><h3>Name and access point</h3><p>The bridge answers at <i>name</i>.local. Its own Wi-Fi comes on only when it can't join the home Wi-Fi.</p>
+<form method="post" action="/wifi" onsubmit="if(!this.appass.value)this.appass.disabled=true" style="display:flex;flex-direction:column;gap:8px"><label>Name (a-z, 0-9, -)<input type="text" name="host" id="netHost" pattern="[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?" required autocomplete="off"></label><label>Access point name<input type="text" name="apssid" id="netAp" maxlength="32" required autocomplete="off"></label><label>Access point password<input type="password" name="appass" minlength="8" maxlength="63" placeholder="unchanged" autocomplete="new-password"></label><button class="btn">Save and restart</button></form></section>
 <section><h3>Undo history</h3><p>Every preset, IR and global change made from here or by Claude. Undo puts back what it replaced.</p><button class="btn sec" id="undoBtn">Undo the last change</button><div id="undoList"></div></section>
 <section><h3>Global settings</h3><p>The Stomp's Global Settings and Global EQ. They affect every preset; each change goes in the undo history.</p><div id="globList"></div></section>
 <section><h3>Impulse responses</h3><p>The IRs stored on the Stomp. An IR block picks one with IR Select. Importing a .wav resamples it to 48 kHz and keeps the first 2048 samples of its first channel. Imports and deletes go in the undo history, and the bridge checks the presets first (about 10 s).</p><div id="irList"></div>
@@ -208,7 +210,8 @@ function renderStatus(){const open=ws&&ws.readyState==1,live=status.usb&&status.
  $('stxt').textContent=!open?'offline':!status.usb?'no Stomp':live?'live':status.stuck?'Stomp not answering':'connecting to Stomp…';
  $('banner').hidden=!(open&&status.usb&&status.stuck);
  $('connInfo').textContent=!open?'Not connected to the bridge.':`USB: ${status.usb?'connected':'no Stomp'} · storage ${status.cfg?'✓':'✗'} · editor ${status.editor?'✓':'✗'} · events ${status.notify?'✓':'✗'} · up ${Math.round((status.up||0)/60)} min`;
- $('wifiInfo').textContent=status.sta?`Connected to ${status.sta} (${status.ip}, ${status.rssi} dBm). Also reachable as hx-bridge.local.`:'Not connected to a home network. The bridge\'s own Wi-Fi "HX-Bridge" is always on.';
+ $('wifiInfo').textContent=(status.sta?`Connected to ${status.sta} (${status.ip}, ${status.rssi} dBm). Also reachable as ${status.host}.local.`:'Not connected to a home network.')+(status.ap?` The bridge's own Wi-Fi "${status.apssid}" is on.`:'');
+ for(const [id,k] of [['netHost','host'],['netAp','apssid']]){const e=$(id);if(e&&!e.value&&document.activeElement!==e&&status[k])e.value=status[k];}
  $('catInfo').textContent=status.catalog?(cat?`Catalog loaded: ${Object.keys(cat).length} models.`:'Catalog stored on the device.'):'No catalog on the device yet: blocks show as numbers. Run tools/make_catalog.py --upload hx-bridge.local on the PC.';
  if(status.catalog&&!cat)loadCat()}
 function renderPreset(){const c=$('presetCard');

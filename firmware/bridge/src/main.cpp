@@ -4,12 +4,12 @@
 // serves a phone web page that follows the Stomp live over a WebSocket: preset list and
 // select, snapshots, the signal chain with block on/off, and parameter knobs.
 //
-// Wi-Fi: its own access point "HX-Bridge" (password hxbridge, http://192.168.4.1/) is always
-// on; it also joins the home Wi-Fi saved from the page and answers at http://hx-bridge.local/.
+// Wi-Fi: joins the home Wi-Fi and answers at http://<host>.local/ (default hx-bridge). Its own
+// access point (default "HX-Bridge", password hxbridge, http://192.168.4.1/) comes on only when
+// there is no home Wi-Fi to join or it can't be joined.
 
 #include <Arduino.h>
 #include <ESPmDNS.h>
-#include <Preferences.h>
 #include <WiFi.h>
 
 #include "bridge.h"
@@ -17,9 +17,34 @@
 #include "crumb.h"
 #include "web.h"
 
-static const char *AP_SSID = "HX-Bridge";
-static const char *AP_PASS = "hxbridge";
-static const char *HOSTNAME = "hx-bridge";
+// Network settings, in Preferences namespace "hx" (the flash site writes the same keys into the NVS
+// partition, so a fresh board comes up configured): ssid/pass = home Wi-Fi, host = mDNS name
+// (<host>.local), apssid/appass = the fallback access point. See net.h for the defaults.
+#include "net.h"
+
+static net::Settings cfg;
+static bool apOn = false;
+static uint32_t staLostAt = 0, staUpAt = 0;
+
+static void startAp() {
+  if (apOn) return;
+  WiFi.mode(cfg.ssid.length() ? WIFI_AP_STA : WIFI_AP);
+  WiFi.softAP(cfg.apSsid.c_str(), cfg.apPass.c_str());
+  apOn = true;
+  logf("access point \"%s\" on: http://%s/", cfg.apSsid.c_str(), WiFi.softAPIP().toString().c_str());
+}
+
+static void stopAp() {
+  if (!apOn) return;
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  apOn = false;
+  logf("access point off (home Wi-Fi is up)");
+}
+
+bool netApOn() { return apOn; }
+const char *netHost() { return cfg.host.c_str(); }
+const char *netApSsid() { return cfg.apSsid.c_str(); }
 
 void setup() {
   Serial.begin(115200);
@@ -27,20 +52,18 @@ void setup() {
   logf("HX bridge %s %s", __DATE__, __TIME__);
   logf("reset reason %d; last breadcrumb: %s", (int)esp_reset_reason(), crumbText());
 
-  Preferences prefs;  // same namespace and keys as fs-test, so the saved home Wi-Fi carries over
-  prefs.begin("hx", true);
-  String ssid = prefs.getString("ssid", ""), pass = prefs.getString("pass", "");
-  prefs.end();
-  WiFi.mode(WIFI_AP_STA);
-  WiFi.setHostname(HOSTNAME);
-  WiFi.softAP(AP_SSID, AP_PASS);
+  cfg = net::load();
+  WiFi.setHostname(cfg.host.c_str());
   WiFi.setSleep(false);  // lower latency for knob drags
-  logf("Wi-Fi \"%s\" up, http://%s/", AP_SSID, WiFi.softAPIP().toString().c_str());
-  if (ssid.length()) {
-    WiFi.begin(ssid.c_str(), pass.c_str());
-    logf("joining home Wi-Fi \"%s\"", ssid.c_str());
+  if (cfg.ssid.length()) {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
+    logf("joining home Wi-Fi \"%s\"", cfg.ssid.c_str());
+    staLostAt = millis();
+  } else {
+    startAp();  // nothing to join: the access point is the only way in
   }
-  MDNS.begin(HOSTNAME);
+  MDNS.begin(cfg.host.c_str());
   MDNS.addService("http", "tcp", 80);
 
   webBegin();
@@ -51,10 +74,22 @@ void loop() {
   webLoop();
   static bool wasUp = false;
   bool up = WiFi.status() == WL_CONNECTED;
+  uint32_t now = millis();
   if (up != wasUp) {
     wasUp = up;
-    if (up) logf("home Wi-Fi connected: http://%s.local/  (%s)", HOSTNAME, WiFi.localIP().toString().c_str());
-    else logf("home Wi-Fi disconnected");
+    if (up) {
+      staUpAt = now;
+      logf("home Wi-Fi connected: http://%s.local/  (%s)", cfg.host.c_str(), WiFi.localIP().toString().c_str());
+    } else {
+      staLostAt = now;
+      logf("home Wi-Fi disconnected");
+    }
+  }
+  // The access point comes on when the home Wi-Fi can't be joined for 20 s, and goes off again
+  // once home Wi-Fi has been up for a minute and nobody is connected to the access point.
+  if (cfg.ssid.length()) {
+    if (!up && !apOn && now - staLostAt > 20000) startAp();
+    if (up && apOn && now - staUpAt > 60000 && WiFi.softAPgetStationNum() == 0) stopAp();
   }
   delay(5);
 }
