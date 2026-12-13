@@ -149,10 +149,12 @@ def build():
 
         def row(p):
             if p.get("placeholder"):  # firmware param HX Edit's models don't describe
-                return [p["name"], None, None, None, ""]
+                return [p["name"], None, None, None, "", None]
             dt = pick(p, "displayType", var) or ""
             used.add(dt)
-            return [p["name"], p["valueType"], p["min"], pick(p, "max", var), dt]
+            # The default is what a freshly added block starts with (checked by --sweep): the
+            # page's per-setting reset.
+            return [p["name"], p["valueType"], p["min"], pick(p, "max", var), dt, pick(p, "default", var)]
 
         name = (m.get("name_stereo") if var == "stereo" else None) or m["name"]
         out[str(mid)] = {"n": name, "c": m["_file"], "np": len(plain), "p": [row(p) for p in plain + at]}
@@ -283,7 +285,7 @@ def build_tsv(cat, globals_=()):
     used = set()
     for mid, e in sorted(cat["m"].items(), key=lambda kv: int(kv[0])):
         ps = []
-        for name, vt, lo, hi, dt in e["p"]:
+        for name, vt, lo, hi, dt, *_ in e["p"]:
             used.add(dt)
             ps.append("~".join(clean(x) for x in (name, vt, lo, hi, dt or "")))
         lines.append("\t".join(["M", mid, str(kind_of(e)), e["c"], clean(e["n"] + (" (stereo)" if e.get("s") else "")), str(e["np"]), "|".join(ps)]))

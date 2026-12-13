@@ -111,6 +111,19 @@ String presetJson() {
       vals(o["v2"].to<JsonArray>(), b.p2, b.n2);
     }
   }
+  if (S.haveSnapOn) {  // all snapshots: on bits by slot, and [slot, k, [value per snapshot]]
+    JsonObject sc = d["sc"].to<JsonObject>();
+    JsonArray on = sc["on"].to<JsonArray>();
+    for (int i = 0; i < NSNAP; i++) on.add(S.snapOn[i]);
+    JsonArray cl = sc["c"].to<JsonArray>();
+    for (int i = 0; i < S.nsnapctl; i++) {
+      JsonArray e = cl.add<JsonArray>();
+      e.add(S.snapctl[i].slot);
+      e.add(S.snapctl[i].k);
+      JsonArray v = e.add<JsonArray>();
+      for (int j = 0; j < NSNAP; j++) v.add(S.snapctl[i].v[j]);
+    }
+  }
   unlock();
   return serialize(d);
 }

@@ -39,6 +39,13 @@ inline Param *param(Block &b, int k) {
   return k >= 0 && k < b.n ? &b.p[k] : nullptr;
 }
 
+// One snapshot-controlled param: its value in each snapshot (k as in Block: HALF2 + i = second model).
+struct SnapCtl {
+  uint8_t slot, k;
+  float v[NSNAP];
+};
+static const int MAX_SNAPCTL = 32;
+
 struct State {
   bool usb = false;
   bool cfgUp = false, editorUp = false, notifyUp = false;
@@ -55,7 +62,16 @@ struct State {
   // Input (slot 0), output (9), split (10), merge (19): params only (op 30 by slot, like blocks).
   int nio = 0;
   Block io[NIO];
+  // Every snapshot, not just the current one: block on/off (bit = slot) and the snapshot-controlled
+  // values, for the page's snapshot comparison. Kept current for the current snapshot as things change.
+  bool haveSnapOn = false;
+  uint32_t snapOn[NSNAP] = {};
+  int nsnapctl = 0;
+  SnapCtl snapctl[MAX_SNAPCTL];
 };
+// Call with the lock held, after a block's on/off or a param changed in the current snapshot.
+void noteSnapOn(int slot, bool on);
+void noteSnapValue(int slot, int k, float v);
 
 extern State S;
 void lock();

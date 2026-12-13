@@ -28,6 +28,16 @@ Block *findBlock(int slot) {
     if (S.io[i].slot == slot) return &S.io[i];
   return nullptr;
 }
+void noteSnapOn(int slot, bool on) {
+  if (!S.haveSnapOn || slot < 0 || slot >= 32 || S.snap < 0 || S.snap >= NSNAP) return;
+  if (on) S.snapOn[S.snap] |= 1u << slot;
+  else S.snapOn[S.snap] &= ~(1u << slot);
+}
+void noteSnapValue(int slot, int k, float v) {
+  if (S.snap < 0 || S.snap >= NSNAP) return;
+  for (int i = 0; i < S.nsnapctl; i++)
+    if (S.snapctl[i].slot == slot && S.snapctl[i].k == k) S.snapctl[i].v[S.snap] = v;
+}
 }  // namespace st
 
 using namespace st;
@@ -302,15 +312,18 @@ static bool parseBlob(const uint8_t *data, size_t len) {
   // doesn't update it when the snapshot changes. The live value is in the current snapshot's
   // controller values (10.10[cur].2[assignment] = [fs_enabled, assignment, value]); the assignments
   // to controller SNAPSHOT_CTL are in 4[SNAPSHOT_CTL] = [{0: assignment, 1: {5: slot, 6: {28: cab, 29: value index}}}].
+  // Every snapshot's values go to tmpCtl (for the page's comparison); the current one's also into the blocks.
+  static SnapCtl tmpCtl[MAX_SNAPCTL];
+  int nctl = 0;
+  uint32_t snapOn[NSNAP] = {};
+  int nsnap = mpIsArray(snaps) ? (int)mpack_node_array_length(snaps) : 0;
+  if (nsnap > NSNAP) nsnap = NSNAP;
   {
     int cur = mpInt(mpGet(mpGet(t.root, 10), 6), -1);
     mpack_node_t ctl = mpGet(t.root, 4);
-    if (cur >= 0 && mpIsArray(snaps) && cur < (int)mpack_node_array_length(snaps) && mpIsArray(ctl) &&
-        SNAPSHOT_CTL < (int)mpack_node_array_length(ctl)) {
-      mpack_node_t vals = mpGet(mpack_node_array_at(snaps, cur), 2);
+    if (cur >= 0 && cur < nsnap && mpIsArray(ctl) && SNAPSHOT_CTL < (int)mpack_node_array_length(ctl)) {
       mpack_node_t list = mpack_node_array_at(ctl, SNAPSHOT_CTL);
       size_t na = mpIsArray(list) ? mpack_node_array_length(list) : 0;
-      size_t nv = mpIsArray(vals) ? mpack_node_array_length(vals) : 0;
       for (size_t k = 0; k < na; k++) {
         mpack_node_t a = mpack_node_array_at(list, k);
         int idx = mpInt(mpGet(a, 0), -1);
@@ -319,19 +332,40 @@ static bool parseBlob(const uint8_t *data, size_t len) {
         mpack_node_t ref = mpGet(d, 6);
         bool cab = mpInt(mpGet(ref, 28), 0) == 1;
         int vi = mpInt(mpGet(ref, 29), -1);
-        if (idx < 0 || idx >= (int)nv || vi < 0) continue;
-        mpack_node_t e = mpack_node_array_at(vals, idx);
-        if (!mpIsArray(e) || mpack_node_array_length(e) < 3) continue;
-        mpack_node_t v = mpack_node_array_at(e, 2);
-        if (!mpIsNum(v) && mpType(v) != mpack_type_bool) continue;
+        if (idx < 0 || vi < 0) continue;
         Block *b = nullptr;
         for (int j = 0; j < nb && !b; j++)
           if (tmpBlocks[j].slot == slot) b = &tmpBlocks[j];
         for (int j = 0; j < nio && !b; j++)
           if (tmpIo[j].slot == slot) b = &tmpIo[j];
-        if (!b) continue;
-        if (cab && vi < b->n2) b->p2[vi].v = mpFloat(v);
-        else if (!cab && vi < b->n) b->p[vi].v = mpFloat(v);
+        if (!b || (cab ? vi >= b->n2 : vi >= b->n)) continue;
+        SnapCtl sc{(uint8_t)slot, (uint8_t)(cab ? HALF2 + vi : vi), {}};
+        bool all = true;
+        for (int s = 0; s < nsnap; s++) {
+          mpack_node_t vals = mpGet(mpack_node_array_at(snaps, s), 2);
+          mpack_node_t miss = mpack_tree_missing_node(snaps.tree);
+          mpack_node_t e = mpIsArray(vals) && idx < (int)mpack_node_array_length(vals) ? mpack_node_array_at(vals, idx) : miss;
+          mpack_node_t v = mpIsArray(e) && mpack_node_array_length(e) >= 3 ? mpack_node_array_at(e, 2) : miss;
+          if (!mpIsNum(v) && mpType(v) != mpack_type_bool) {
+            all = false;
+            continue;
+          }
+          sc.v[s] = mpFloat(v);
+          if (s == cur) {
+            if (cab) b->p2[vi].v = sc.v[s];
+            else b->p[vi].v = sc.v[s];
+          }
+        }
+        if (all && nsnap == NSNAP && nctl < MAX_SNAPCTL) tmpCtl[nctl++] = sc;
+      }
+    }
+    // Block on/off per snapshot: 10.10[s].3[slot] = [?, on].
+    for (int s = 0; s < nsnap; s++) {
+      mpack_node_t ss = mpGet(mpack_node_array_at(snaps, s), 3);
+      int n = mpIsArray(ss) ? (int)mpack_node_array_length(ss) : 0;
+      for (int i = 0; i < n && i < 32; i++) {
+        mpack_node_t e = mpack_node_array_at(ss, i);
+        if (mpIsArray(e) && mpack_node_array_length(e) >= 2 && mpBool(mpack_node_array_at(e, 1))) snapOn[s] |= 1u << i;
       }
     }
   }
@@ -341,6 +375,10 @@ static bool parseBlob(const uint8_t *data, size_t len) {
   S.nblocks = nb;
   memcpy(S.io, tmpIo, sizeof(Block) * nio);
   S.nio = nio;
+  memcpy(S.snapctl, tmpCtl, sizeof(SnapCtl) * nctl);
+  S.nsnapctl = nctl;
+  S.haveSnapOn = nsnap == NSNAP;
+  memcpy(S.snapOn, snapOn, sizeof snapOn);
   for (int i = 0; i < NSNAP; i++) {
     S.snaps[i][0] = 0;
     if (mpIsArray(snaps) && i < (int)mpack_node_array_length(snaps))
@@ -437,6 +475,7 @@ static void onNotify(int ev, mpack_node_t p, mpack_node_t whole) {
         bool on = mpBool(mpGet(p, 59));
         lock();
         if (Block *b = findBlock(slot)) b->on = on;
+        noteSnapOn(slot, on);
         unlock();
         wsBroadcast(json([&](JsonDocument &d) {
           d["t"] = "block";
@@ -461,6 +500,7 @@ static void onNotify(int ev, mpack_node_t p, mpack_node_t whole) {
         if (Param *pr = param(*b, k)) {
           pr->v = pr->t == V_BOOL ? (mpBool(val) ? 1 : 0) : mpFloat(val);
           v = pr->v;
+          noteSnapValue(slot, k, v);
         } else {
           k = -1;
         }
@@ -543,6 +583,7 @@ static void flushParams(bool force) {
     int np = ok ? (half2 ? b->np2 : b->np) : 0;
     if (ok) pr->v = prm.t == V_BOOL ? (pp.v != 0) : prm.t == V_INT ? roundf(pp.v) : pp.v;
     float v = ok ? pr->v : 0;
+    if (ok) noteSnapValue(pp.slot, pp.k, v);
     unlock();
     if (!ok) continue;
     bool plain = k0 < np;
@@ -959,6 +1000,7 @@ static void runCommand(const Cmd &c) {
       if (st >= 0) {
         lock();
         if (Block *b = findBlock(slot)) b->on = on;
+        noteSnapOn(slot, on);
         unlock();
         wsBroadcast(json([&](JsonDocument &d) {
           d["t"] = "block";
