@@ -1,0 +1,70 @@
+name: Android app
+
+# App releases are tagged app-v1.2.3, apart from anything the firmware may use later.
+on:
+  push:
+    branches: [main]
+    tags: ['app-v*']
+    paths: ['android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # for the release
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Tests, lint and debug build
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+
+      - name: Keep the debug APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hx-bridge-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Signed release build
+        if: startsWith(github.ref, 'refs/tags/app-v')
+        env:
+          KEYSTORE_B64: ${{ secrets.HXBRIDGE_KEYSTORE_B64 }}
+          HXBRIDGE_KEYSTORE: ${{ runner.temp }}/hxbridge.p12
+          HXBRIDGE_KEYSTORE_PASSWORD: ${{ secrets.HXBRIDGE_KEYSTORE_PASSWORD }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#app-v}"
+          IFS=. read -r MAJOR MINOR PATCH <<< "${VERSION%%-*}"
+          # base64 -i skips stray whitespace that Windows tools add to secrets
+          printf %s "$KEYSTORE_B64" | base64 -d -i > "$HXBRIDGE_KEYSTORE"
+          ./gradlew assembleRelease -PversionName="$VERSION" -PversionCode="$((MAJOR * 10000 + MINOR * 100 + PATCH))"
+          # Without a signature the phone would refuse it: fail here instead.
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/app-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#app-v}"
+          cp app/build/outputs/apk/release/app-release.apk "hx-bridge-$VERSION.apk"
+          gh release create "$GITHUB_REF_NAME" "hx-bridge-$VERSION.apk" --title "HX Bridge app $VERSION" --notes-file RELEASE-NOTES.md

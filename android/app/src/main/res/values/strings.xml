@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HX Bridge</string>
+    <string name="connecting">Connecting to %1$s…</string>
+    <string name="unreachable">Can\'t reach %1$s</string>
+    <string name="unreachable_hint">Check that the Stomp and the bridge have power, and that this phone is on the same Wi-Fi. The app keeps trying.</string>
+    <string name="address">Bridge address</string>
+    <string name="address_hint">hx-bridge.local or an IP address</string>
+    <string name="address_bad">That isn\'t a name or an IP address</string>
+    <string name="connect">Connect</string>
+    <string name="found">Found on this Wi-Fi</string>
+    <string name="found_item">%1$s · %2$s</string>
+    <string name="searching">Looking for a bridge on this Wi-Fi…</string>
+    <string name="ap_hint">No home Wi-Fi around? Join the bridge\'s own Wi-Fi (HX-Bridge) and use 192.168.4.1.</string>
+    <string name="settings_title">App settings</string>
+    <string name="back">Back</string>
+    <string name="save">Save</string>
+    <string name="section_screen">Screen</string>
+    <string name="reload">Reload the page</string>
+    <string name="keep_on">Keep the screen on</string>
+    <string name="keep_on_about">While the app is open</string>
+    <string name="full_screen">Full screen</string>
+    <string name="full_screen_about">Hides the status and navigation bars. Swipe from an edge to see them.</string>
+    <string name="portrait">Stay upright</string>
+    <string name="portrait_about">Doesn\'t turn when the phone lies flat on the floor or an amp</string>
+    <string name="version">HX Bridge app %1$s</string>
+    <string name="no_file_app">No app on this phone can pick a file</string>
+</resources>
