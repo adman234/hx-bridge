@@ -86,13 +86,13 @@ While HX Edit sits connected and idle, it keeps three logical channels open. Eac
 |---|---|---|---|---|
 | 1080 | 76 | `{}` | `{63: true, 55: [110, .707, 0, 2000, .707, 0, 8000, .707, 0, 19.9, 20100]}` | Global EQ: on, 3 bands of (freq, Q, gain), low cut, high cut |
 | 1080 | 24 | `{118: n}` | `{118: n, 119: value}` | **Read global setting n.** Seen: 128→0, 14→2, 73→1, 136→0, 27→false, 15→40.0 |
-| 1080 | 23 | — | `{107: setlist, 108: slot, 109: name, 117: false, 83: [5916, 0], 92: 0}` | Current preset: setlist 0, slot 0, "BASS: Woody Blue"; 117 is probably "edited" |
-| 1080 | 22 | — | `104` = a 3,542-byte binary string | **The whole current preset** (format below) |
+| 1080 | 23 | - | `{107: setlist, 108: slot, 109: name, 117: false, 83: [5916, 0], 92: 0}` | Current preset: setlist 0, slot 0, "BASS: Woody Blue"; 117 is probably "edited" |
+| 1080 | 22 | - | `104` = a 3,542-byte binary string | **The whole current preset** (format below) |
 | 1080 | 99 | `{}` | `{63: false}` | Unknown on/off state (looper? tuner?) |
 | 1001 | 254 | `{}` | null | Session open (as in OpenHX) |
-| 1001 | 0 | — | `[{0: "PRESETS"}]` | Setlist names |
+| 1001 | 0 | - | `[{0: "PRESETS"}]` | Setlist names |
 | 1001 | 1 | `{107: 0, 101: 2}` | `[{slot: {109: name, 123, 124, 125}}, ...]` | Preset list for a setlist. Empty slots are left out. |
-| 1001 | 112 | — | null | Unknown |
+| 1001 | 112 | - | null | Unknown |
 | 1001 | 13 | `{101: 2}` | `[{112: idx, 109: "E120 Fixed", 104: md5, ...}]` | **IR list** (name and hash per IR) |
 
 ### Preset blob (op 22), decoded by `tools/blob.py`
@@ -145,7 +145,7 @@ All of these go on the live channel `1080→03ED`, inside the normal envelope (`
 | 30 | `{98: block, 29: true, 26: 0, 28: param, 119: value}` | **Set a parameter.** `28` is the index in the block's value list. The reply echoes the args. Dragging a knob sends about 60 of these per second. |
 | 30 | `{98: block, 29: false, 26: 0, 28: 0, 119: int}` | `29: false` seems to address the block's special "@" params. Here it set the cab's `@mic` (the last item in the value list; `11.2` counts it, `11.3` doesn't). |
 | 41 | `{98: block, 59: bool}` | **Turn a block on or off** |
-| 23, 22 | — | HX Edit re-reads the preset name and blob after every preset or snapshot change |
+| 23, 22 | - | HX Edit re-reads the preset name and blob after every preset or snapshot change |
 
 `98` (block) is the **index into the preset's signal-chain list** (key `0.22`): input = 0, then the blocks in order. `26` is always 0 so far. It may select the A/B part of a dual block, or the DSP.
 
@@ -209,7 +209,7 @@ Not captured: tap tempo (no notification at all, maybe only the tempo setting 16
 | 89 | `{92: n, 109: "NAME\0"}` | **Rename snapshot** n | 43 `{92, 109}` |
 | 90 | `{}` | **Copy the current snapshot** to the clipboard (on the device) | 44 `{92, 93}` |
 | 91 | `{}` | **Paste into the current snapshot** | 44, then a full snapshot change (42 … 46) |
-| 30 | (as usual) | A parameter edited while a snapshot is selected goes to that snapshot when the parameter is snapshot-controlled | — |
+| 30 | (as usual) | A parameter edited while a snapshot is selected goes to that snapshot when the parameter is snapshot-controlled | - |
 
 After every snapshot change HX Edit reads global setting 73 (value 1), probably the "Snapshot edits: recall/discard" preference. Snapshot names, block states and per-snapshot values live in preset key `10`.
 
@@ -356,7 +356,7 @@ The blob's signal-chain list matches the `.hlx` blocks one to one, and the value
 | 6 | 350 | HD2_AmpWoodyBlue (`9: 17`) |
 | 7 | 366 | HD2_Cab1x18WoodyBlue (`9: 15`): `[Distance, LowCut, HighCut, EarlyReflections, Level, @mic]` |
 | 8 | 166 | HD2_Chorus |
-| 9 | — | output; 10 = split, 19 = join |
+| 9 | - | output; 10 = split, 19 = join |
 
 **Numeric model id → symbolicID: solved. `res\Helix.sym` is a list whose position is the model id** (it agrees with all 250 ids mapped from presets, covers 829 of its 833 entries, and its symbols carry the variant, e.g. `...Stereo` / `...Mono`). Its per-entry parameter list gives the variant's plain params in value order. See `tools/make_catalog.py`. Older background: `res\HelixModelDefs.bin` is a MessagePack list of 681 model definitions with names, params, ranges and defaults, but it has no numeric id: its list position doesn't match, and neither does alphabetical order. HX Edit's own binaries don't contain the table either. Plan: export the whole setlist (`.hls`, session `import-export`), read every stored preset with op 4, and pair the models up by slot. That covers every model in the presets on the device. Models in no preset can be mapped later by adding them in HX Edit and capturing.
 

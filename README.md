@@ -2,6 +2,8 @@
 
 A USB-host bridge for the Line 6 HX Stomp XL. A Seeed XIAO ESP32-S3 plugs into the Stomp's USB port and serves a phone web page that follows the Stomp live: presets, snapshots, the signal chain with block on/off, and parameter knobs. An MCP endpoint, so an AI agent can edit presets, comes next.
 
+There is also an [Android app](android/README.md) around the same page.
+
 It talks HX Edit's own USB protocol, mapped from captures on top of what [OpenHX](https://github.com/allansomensi/openhx) documents. It works at the ESP32-S3's full speed (12 Mbit/s).
 
 ## Layout
@@ -50,3 +52,7 @@ Done once already: Wireshark 4.6 + USBPcap 1.5.4 (winget), USBPcapCMD added to W
 - `device.txt`: interfaces and endpoints, including max packet sizes
 
 The captures can also be opened in Wireshark, with the display filter `usb.device_address == N`. Guided sessions live in `docs/sessions/*.txt`, one `label | instruction` per line.
+
+## License
+
+MIT, see [LICENSE](LICENSE). This is an independent project, not made or endorsed by Line 6 or Yamaha Guitar Group; HX Stomp, Helix and HX Edit are their trademarks. The model catalog and models list are built from your own HX Edit install by `tools/make_catalog.py` and are not part of this repository.

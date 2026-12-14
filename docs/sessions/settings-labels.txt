@@ -2,7 +2,7 @@
 # value ranges). For each knob named, turn it all the way LEFT, then click right one step at a time
 # and press n to type what the screen shows at each step, left to right, separated by commas
 # (e.g. "Inst, Line"). Put each knob back where it was afterwards. One knob per step.
-#   .\tools\settings_map.ps1 -Session settings-labels -Bridge 192.168.50.190
+#   .\tools\settings_map.ps1 -Session settings-labels -Bridge hx-bridge.local
 # Format: label | what to do
 open | On the Stomp: Menu (PAGE< + PAGE>) > Global Settings > Ins/Outs. For each step below: far left, then step right; press n and type the names in order
 in-level | Ins/Outs page 1, knob 1 (Input Level): 2 positions

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The web page's colours (firmware/bridge/src/index_html.h). -->
+<resources>
+    <color name="bg">#0D0E11</color>
+    <color name="surface">#1F2229</color>
+    <color name="line">#2B2F38</color>
+    <color name="text">#ECEEF2</color>
+    <color name="dim">#9AA0AB</color>
+    <color name="accent">#4FB3FF</color>
+</resources>

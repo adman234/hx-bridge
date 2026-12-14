@@ -14,7 +14,7 @@ Setup should feel like other smart-home devices:
 - **OTA updates** from the device's own web page after the first flash (no replugging, since the USB-C port is the Stomp's host port).
 - Flash the parts separately, not as one merged image, so reflashing keeps the saved settings.
 - Settings can be changed later from the device's own web page as well.
-- The repo is adman234/hx-bridge (private, created 2026-12-11). Ask Adam before making it public.
+- The repo is adman234/hx-bridge (created 2026-12-11, public since 2026-12-14, MIT license).
 
 ## Later ideas (Adam, 2026-12-11; not now)
 
@@ -36,7 +36,7 @@ Setup should feel like other smart-home devices:
 2. Add dual blocks from the page (MCP can already).
 3. **Setup and flash site** (milestone 3), as described above. The fallback AP should start only when home Wi-Fi fails (today it is always on).
 4. Read-only extras: footswitch assignments and LED colours, controller assignments, tuner, tap tempo.
-5. Before the repo goes public: add auth for `/mcp` and the page, add a license, and decide about `data/model-ids.json` (Line 6 symbol names). The dev endpoints are already left out of the normal build.
+5. Add auth for `/mcp`, the page and `/update`: anyone on the Wi-Fi can use them today. (The repo went public on 2026-12-14 with an MIT license; Adam chose to keep `data/model-ids.json`.) The dev endpoints are already left out of the normal build.
 6. Unexplained once (2026-12-11): after an add that the Stomp refused with a full chain, slot 1 was gone and an Optical Trem sat in slot 11. Not seen again; the bridge now refuses a 9th block itself.
 
 ## Hardware ideas

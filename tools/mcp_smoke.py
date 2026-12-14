@@ -9,6 +9,7 @@ read-only ones. With --save it also saves to the scratch slot and undoes that.
 """
 
 import argparse
+import os
 import asyncio
 import json
 
@@ -93,7 +94,7 @@ async def main(host, save):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="192.168.50.190")
+    ap.add_argument("--host", default=os.environ.get("HXBRIDGE_HOST", "hx-bridge.local"))
     ap.add_argument("--save", action="store_true")
     a = ap.parse_args()
     asyncio.run(main(a.host, a.save))

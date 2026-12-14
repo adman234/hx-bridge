@@ -2,7 +2,7 @@
 Guided session that maps settings changed on the Stomp itself, through the bridge's log (no USB
 capture, no cable swap). Steps come from docs\sessions\<Session>.txt ("label | what to do").
 
-  .\tools\settings_map.ps1 -Session settings-map [-Bridge 192.168.50.190]
+  .\tools\settings_map.ps1 -Session settings-map [-Bridge <bridge address>]
 
 After each step it reads the bridge's /log and shows the settings that changed (notification 22,
 logged as "setting <id> <name> = <value>"), so you see at once that it worked.

@@ -185,7 +185,7 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 <div class="card banner" id="banner" hidden><b>The Stomp isn't answering.</b> Unplug the USB cable at the Stomp for 5 seconds and plug it back in.</div>
 <div class="card preset" id="presetCard">
 <button class="nav" id="prev" data-i="left" aria-label="Previous preset"></button>
-<button class="mid" id="openList" aria-label="Choose a preset"><span class="num" id="pnum">—</span><span class="name" id="pname">No Stomp</span></button>
+<button class="mid" id="openList" aria-label="Choose a preset"><span class="num" id="pnum">-</span><span class="name" id="pname">No Stomp</span></button>
 <button class="nav" id="next" data-i="right" aria-label="Next preset"></button></div>
 <div class="snaprow"><div class="snaps" id="snaps" role="group" aria-label="Snapshots"></div><button class="ib" id="cmpBtn" data-i="cmp" aria-label="Compare snapshots" hidden></button></div>
 <div class="card chain"><div class="ptabs" id="ptabs" role="tablist" hidden><button data-p="0" role="tab">Path A<b></b></button><button data-p="1" role="tab">Path B<b></b></button></div><div id="chain"></div></div>
@@ -335,7 +335,7 @@ function renderStatus(){const open=ws&&ws.readyState==1,live=status.usb&&status.
  sum(6,cat?Object.keys(cat).length+' models':status.catalog?'Stored on the device':'Not on the device yet');
  if(status.catalog&&!cat)loadCat()}
 function renderPreset(){const c=$('presetCard');
- if(!P||!P.have){T('pnum',status.usb?'reading…':'—');T('pname',status.usb?'…':'No Stomp');return}
+ if(!P||!P.have){T('pnum',status.usb?'reading…':'-');T('pname',status.usb?'…':'No Stomp');return}
  K(c,'loading',!!P.loading);
  T('pnum','Preset '+(P.pos+1)+(presets.length?' / '+presets.length:'')+(P.tempo?' · '+Math.round(P.tempo*10)/10+' BPM':''));
  T('pname',P.loading&&presets[P.pos]?presets[P.pos]:P.name||'(no name)')}
