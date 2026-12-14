@@ -52,3 +52,7 @@ Done once already: Wireshark 4.6 + USBPcap 1.5.4 (winget), USBPcapCMD added to W
 - `device.txt`: interfaces and endpoints, including max packet sizes
 
 The captures can also be opened in Wireshark, with the display filter `usb.device_address == N`. Guided sessions live in `docs/sessions/*.txt`, one `label | instruction` per line.
+
+## License
+
+MIT, see [LICENSE](LICENSE). This is an independent project, not made or endorsed by Line 6 or Yamaha Guitar Group; HX Stomp, Helix and HX Edit are their trademarks. The model catalog and models list are built from your own HX Edit install by `tools/make_catalog.py` and are not part of this repository.
