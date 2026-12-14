@@ -150,7 +150,7 @@ a{color:var(--acc)}
 <div class="card banner" id="banner" hidden><b>The Stomp isn't answering.</b> Unplug the USB cable at the Stomp for 5 seconds and plug it back in.</div>
 <div class="card preset" id="presetCard">
 <button class="nav" id="prev" aria-label="Previous preset">‹</button>
-<button class="mid" id="openList"><div class="num" id="pnum">—</div><div class="name" id="pname">No Stomp</div><div class="meta" id="pmeta"></div></button>
+<button class="mid" id="openList"><div class="num" id="pnum">-</div><div class="name" id="pname">No Stomp</div><div class="meta" id="pmeta"></div></button>
 <button class="nav" id="next" aria-label="Next preset">›</button></div>
 <div class="snaps" id="snaps"></div>
 <div class="card"><div class="chd"><h2>Signal chain</h2><button class="mini ico" id="cmpBtn" hidden></button><button class="mini" id="saveBtn" hidden>Save</button></div><div id="chain"></div></div>
@@ -280,7 +280,7 @@ function renderStatus(){const open=ws&&ws.readyState==1,live=status.usb&&status.
  $('catInfo').textContent=status.catalog?(cat?`Catalog loaded: ${Object.keys(cat).length} models.`:'Catalog stored on the device.'):'No catalog on the device yet: blocks show as numbers. Run tools/make_catalog.py --upload hx-bridge.local on the PC.';
  if(status.catalog&&!cat)loadCat()}
 function renderPreset(){const c=$('presetCard');
- if(!P||!P.have){$('pnum').textContent=status.usb?'reading…':'—';$('pname').textContent=status.usb?'…':'No Stomp';$('pmeta').textContent='';return}
+ if(!P||!P.have){$('pnum').textContent=status.usb?'reading…':'-';$('pname').textContent=status.usb?'…':'No Stomp';$('pmeta').textContent='';return}
  c.classList.toggle('loading',!!P.loading);
  $('pnum').textContent='Preset '+(P.pos+1)+(presets.length?' / '+presets.length:'');
  $('pname').textContent=P.loading&&presets[P.pos]?presets[P.pos]:P.name||'(no name)';
