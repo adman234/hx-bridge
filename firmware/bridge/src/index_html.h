@@ -27,6 +27,9 @@ header .t,.name,.snaps button,.nm b,.ph b,.sheet .hd b,.kl,.menu small,.cgrid>*,
 .ib:active,.nav:active,.list button:active,.menu button:active{background:var(--s3)}
 .pill{height:36px;padding:0 14px;border-radius:18px;background:var(--s3);font-weight:600;font-size:14px;flex:none;transition:.2s}
 .pill.on,.mini.on,.btn{background:var(--ac);color:#04131f}
+.pill.disc{background:none;color:#ff8a8a;padding:0 10px}
+.cp{display:flex;gap:8px}.cp input{flex:1;min-width:0;font:13px ui-monospace,Consolas,monospace}
+.mrow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:600}
 main,.col,.nm,#panel,.box,.set,.set section,.fm,.set label,.menu{display:flex;flex-direction:column}
 main{padding:10px;max-width:760px;margin:0 auto;gap:8px;transition:margin .25s var(--e)}
 .card{background:var(--s1);border-radius:16px;padding:10px}
@@ -180,7 +183,7 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 @media(prefers-reduced-motion:reduce){*,:before,:after{transition-duration:0s!important}}
 </style></head><body>
 <header><span id="dot" class="dot"></span><div class="t">HX Bridge<small id="stxt">connecting…</small></div>
-<button class="pill" id="saveBtn" hidden>Save</button><button class="ib" id="setBtn" data-i="set" aria-label="Settings"></button></header>
+<button class="pill disc" id="discBtn" hidden>Discard</button><button class="pill" id="saveBtn" hidden>Save</button><button class="ib" id="setBtn" data-i="set" aria-label="Settings"></button></header>
 <main>
 <div class="card banner" id="banner" hidden><b>The Stomp isn't answering.</b> Unplug the USB cable at the Stomp for 5 seconds and plug it back in.</div>
 <div class="card preset" id="presetCard">
@@ -216,6 +219,7 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 <section data-t="Impulse responses" data-f="i"><p>The IRs stored on the Stomp. An IR block picks one with IR Select. Importing a .wav resamples it to 48 kHz and keeps the first 2048 samples of its first channel. Imports and deletes go in the history, and the bridge checks the presets first (about 10 s).</p><div id="irList"></div>
 <div class="fm"><input type="file" id="irFile" accept=".wav,audio/*" aria-label="IR file"><select id="irSlot" aria-label="IR slot"></select><button class="btn sec" id="irBtn">Import IR</button></div></section>
 <section data-t="Model names"><p id="catInfo"></p></section>
+<section data-t="Claude (MCP)"><p>Lets Claude, or another MCP client, read and change the Stomp through this bridge.</p><div class="mrow"><span id="mcpState">MCP</span><button class="sw" id="mcpSw" aria-label="MCP on/off"></button></div><label>Address<span class="cp"><input type="text" id="mcpUrl" readonly aria-label="MCP address"><button class="btn sec" data-copy="mcpUrl">Copy</button></span></label><label>Add it to Claude Code (run on the computer)<span class="cp"><input type="text" id="mcpCmd" readonly aria-label="Claude Code command"><button class="btn sec" data-copy="mcpCmd">Copy</button></span></label><p id="mcpInfo"></p></section>
 <section data-t="Firmware" data-d="Update over Wi-Fi, device log"><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin" aria-label="Firmware file"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
 </div></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -333,6 +337,10 @@ function renderStatus(){const open=ws&&ws.readyState==1,live=status.usb&&status.
  T('catInfo',status.catalog?(cat?`Catalog loaded: ${Object.keys(cat).length} models.`:'Catalog stored on the device.'):'No catalog on the device yet: blocks show as numbers. Run tools/make_catalog.py --upload hx-bridge.local on the PC.');
  sum(0,open?st+' · up '+Math.round((status.up||0)/60)+' min':st);sum(1,status.sta?status.sta+' · '+status.rssi+' dBm':'Not connected');sum(2,status.host?status.host+'.local':'');
  sum(6,cat?Object.keys(cat).length+' models':status.catalog?'Stored on the device':'Not on the device yet');
+ const mon=status.mcp!==false,mh=status.host?status.host+'.local':location.host,mu='http://'+mh+'/mcp';K($('mcpSw'),'on',mon);ap($('mcpSw'),mon);T('mcpState',mon?'MCP is on':'MCP is off');
+ $('mcpUrl').value=mu;$('mcpCmd').value='claude mcp add --transport http --scope user hx-bridge '+mu;
+ T('mcpInfo',(status.ip?`If ${mh} doesn't resolve on a device, use http://${status.ip}/mcp. `:'')+(mon?'There is no password: anyone on this Wi-Fi can use it while it is on.':'Claude gets "MCP is turned off" until you turn it back on.'));
+ sum(7,mon?'On · '+mh+'/mcp':'Off');
  if(status.catalog&&!cat)loadCat()}
 function renderPreset(){const c=$('presetCard');
  if(!P||!P.have){T('pnum',status.usb?'reading…':'-');T('pname',status.usb?'…':'No Stomp');return}
@@ -346,7 +354,7 @@ R"HTML(function renderSnaps(){const e=$('snaps'),n=P&&P.have?P.snaps:[];
  while(e.children.length<n.length){const i=e.children.length,b=E('button');b.onclick=()=>selSnap(i);e.append(b)}
  n.forEach((s,i)=>{const b=e.children[i],t=snapName(s,i);if(b.textContent!=t){b.textContent=t;b.style.fontSize=t.length>7?Math.max(9,96/t.length)+'px':''}K(b,'on',i==P.snap);ap(b,i==P.snap)})}
 function selSnap(i){send({t:'snap',n:i});P.snap=i;renderSnaps();renderChain();rc()}
-function renderSaveBtn(){const b=$('saveBtn');b.hidden=$('cmpBtn').hidden=!P||!P.have;K(b,'on',dirty);b.textContent=dirty?'Save changes':'Save'}
+function renderSaveBtn(){const b=$('saveBtn');b.hidden=$('cmpBtn').hidden=!P||!P.have;K(b,'on',dirty);b.textContent=dirty?'Save changes':'Save';$('discBtn').hidden=b.hidden||!dirty}
 function edited(){if(!dirty){dirty=true;renderSaveBtn()}}
 )HTML"
 // The chain: path A and path B, all eight slots of each (one path at a time on a phone, with
@@ -610,6 +618,9 @@ function renderModels(){const f=$('mfilter').value.toLowerCase(),e=$('mlist');e.
    b.onclick=()=>{send(pick.replace?{t:'model',s:pick.s,m:id}:{t:'add',s:pick.s,m:id});edited();closeSheets()};fr.append(b)})}
  e.append(fr);if(!n)e.innerHTML='<div class="msg">No models match.</div>'}
 $('saveBtn').onclick=openSave;
+$('discBtn').onclick=()=>{if(!P||!dirty||!confirm(`Throw away the unsaved changes to "${P.name||'this preset'}" and reload it?`))return;dirty=false;renderSaveBtn();closePanel();send({t:'select',pos:P.pos});P.loading=true;renderPreset();toast('Changes discarded')};
+$('mcpSw').onclick=async()=>{const on=status.mcp===false;status.mcp=on;renderStatus();try{const r=await fetch('/api/mcp',{method:'POST',body:new URLSearchParams({on:on?1:0})});if(!r.ok)throw 0;toast(on?'MCP turned on':'MCP turned off')}catch(e){status.mcp=!on;renderStatus();toast('Could not change MCP')}};
+qa('[data-copy]').forEach(b=>b.onclick=e=>{e.preventDefault();const i=$(b.dataset.copy);i.focus();i.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}if(ok)return toast('Copied');toast('Selected: copy it from the menu');navigator.clipboard&&navigator.clipboard.writeText(i.value).then(()=>toast('Copied'),()=>{})});
 $('pclose').onclick=()=>closePanel();
 $('mfilter').oninput=renderModels;
 function closeSheets(){qa('.sheet').forEach(s=>K(s,'open',0))}

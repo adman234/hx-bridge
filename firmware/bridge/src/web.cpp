@@ -57,6 +57,7 @@ String statusJson() {
   d["ap"] = netApOn();
   d["catalog"] = LittleFS.exists(CATALOG);
   d["models"] = models::count();
+  d["mcp"] = mcpEnabled();
   d["up"] = millis() / 1000;
   return serialize(d);
 }
@@ -562,6 +563,15 @@ void webBegin() {
         if (r->_tempObject && index + len <= total) memcpy((uint8_t *)r->_tempObject + index, data, len);
       });
   // The undo log, newest first.
+  // POST /api/mcp on=0|1: turn the MCP endpoint off or on (kept across restarts).
+  server.on("/api/mcp", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->hasParam("on", true)) return r->send(400, "text/plain", "missing on\n");
+    bool on = r->getParam("on", true)->value() == "1";
+    mcpSetEnabled(on);
+    logf("MCP turned %s", on ? "on" : "off");
+    r->send(200, "text/plain", on ? "MCP on\n" : "MCP off\n");
+    wsBroadcast(statusJson());
+  });
   server.on("/api/undo", HTTP_GET, [](AsyncWebServerRequest *r) { r->send(200, "application/json", undoJson()); });
   // Global settings: the writable ones (store's table) with their current values.
   server.on("/api/globals", HTTP_GET, [](AsyncWebServerRequest *r) { r->send(200, "application/json", globalsJson()); });
