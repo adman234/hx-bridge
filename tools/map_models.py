@@ -13,6 +13,7 @@ locally, never stored in the repo) and lists the models that fit. --write adds t
 new ones to data/model-ids.json with "source": "sweep".
 """
 import argparse
+import os
 import json
 import math
 import struct
@@ -187,7 +188,7 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("sweep")
-    s.add_argument("--host", default="192.168.50.190")
+    s.add_argument("--host", default=os.environ.get("HXBRIDGE_HOST", "hx-bridge.local"))
     s.add_argument("--slot", type=int, default=2)
     s.add_argument("--from", dest="frm", type=int, default=0)
     s.add_argument("--to", type=int, default=1023)

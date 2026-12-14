@@ -11,7 +11,7 @@ class AddressTest {
 
     @Test fun readsNamesAndAddresses() {
         assertEquals("http://hx-bridge.local/", url("hx-bridge.local"))
-        assertEquals("http://192.168.50.190/", url("192.168.50.190"))
+        assertEquals("http://192.168.4.1/", url("192.168.4.1"))
         assertEquals("http://10.0.2.2:8080/", url("10.0.2.2:8080"))
         assertEquals("http://stomp.example.ts.net/", url("stomp.example.ts.net"))
     }
