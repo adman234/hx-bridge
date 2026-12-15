@@ -4,6 +4,7 @@
 // Every stored-preset write names the preset the caller expects in the target slot (refused
 // otherwise), and the bridge keeps what it replaces in the undo log (list_undo / undo).
 #include "mcp.h"
+#include <Preferences.h>
 
 #include <ArduinoJson.h>
 #include <LittleFS.h>
@@ -971,6 +972,8 @@ public:
     if (buf && index + len <= total) memcpy(buf + index, data, len);
   }
   void handleRequest(AsyncWebServerRequest *r) override {
+    if (!mcpEnabled())
+      return r->send(403, "text/plain", "MCP is turned off. Turn it on in the bridge's page: Settings, Claude (MCP).\n");
     if (r->method() != HTTP_POST) return r->send(405, "text/plain", "POST JSON-RPC to /mcp\n");
     char *buf = (char *)r->_tempObject;  // freed by the request (free())
     if (!buf) return r->send(400, "text/plain", "empty or too large body\n");
@@ -980,4 +983,22 @@ public:
   }
 };
 
-void mcpBegin(AsyncWebServer &server) { server.addHandler(new McpHandler()); }
+static bool mcpOn = true;
+
+bool mcpEnabled() { return mcpOn; }
+
+void mcpSetEnabled(bool on) {
+  Preferences p;
+  p.begin("hx", false);
+  p.putBool("mcp", on);
+  p.end();
+  mcpOn = on;
+}
+
+void mcpBegin(AsyncWebServer &server) {
+  Preferences p;
+  p.begin("hx", true);
+  mcpOn = p.getBool("mcp", true);
+  p.end();
+  server.addHandler(new McpHandler());
+}
