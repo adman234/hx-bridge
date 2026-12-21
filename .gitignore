@@ -7,3 +7,4 @@ __pycache__/
 data/catalog.json.gz
 data/models.tsv
 backups/
+build/

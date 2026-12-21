@@ -186,6 +186,7 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 <button class="pill disc" id="discBtn" hidden>Discard</button><button class="pill" id="saveBtn" hidden>Save</button><button class="ib" id="setBtn" data-i="set" aria-label="Settings"></button></header>
 <main>
 <div class="card banner" id="banner" hidden><b>The Stomp isn't answering.</b> Unplug the USB cable at the Stomp for 5 seconds and plug it back in.</div>
+<div class="card banner" id="pcBanner" hidden><b id="pcbT"></b> <span id="pcbD"></span> <button class="btn sec" id="pcbBtn"></button></div>
 <div class="card preset" id="presetCard">
 <button class="nav" id="prev" data-i="left" aria-label="Previous preset"></button>
 <button class="mid" id="openList" aria-label="Choose a preset"><span class="num" id="pnum">-</span><span class="name" id="pname">No Stomp</span></button>
@@ -210,9 +211,9 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 <div class="sheet" id="setSheet" aria-labelledby="setTitle"><div class="box"><div class="hd"><button class="ib" id="setBack" data-i="left" aria-label="Back to settings" hidden></button><b id="setTitle">Settings</b><button data-close></button></div>
 <div class="set" id="setBody"><nav class="menu" id="setMenu"></nav>
 <section data-t="Connection"><p id="connInfo"></p><button class="btn sec" id="refresh">Re-read presets</button></section>
-<section data-t="Home Wi-Fi"><p id="wifiInfo"></p>
+<section data-t="Home Wi-Fi" data-p="esp"><p id="wifiInfo"></p>
 <form method="post" action="/wifi" class="fm"><input type="text" name="ssid" placeholder="Wi-Fi name" aria-label="Wi-Fi name" autocomplete="off"><input type="password" name="pass" placeholder="Password" aria-label="Wi-Fi password"><button class="btn">Save and restart</button></form></section>
-<section data-t="Name and access point"><p>The bridge answers at <i>name</i>.local. Its own Wi-Fi comes on only when it can't join the home Wi-Fi.</p>
+<section data-t="Name and access point" data-p="esp"><p>The bridge answers at <i>name</i>.local. Its own Wi-Fi comes on only when it can't join the home Wi-Fi.</p>
 <form method="post" action="/wifi" onsubmit="if(!this.appass.value)this.appass.disabled=true" class="fm"><label>Name (a-z, 0-9, -)<input type="text" name="host" id="netHost" pattern="[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?" required autocomplete="off"></label><label>Access point name<input type="text" name="apssid" id="netAp" maxlength="32" required autocomplete="off"></label><label>Access point password<input type="password" name="appass" minlength="8" maxlength="63" placeholder="unchanged" autocomplete="new-password"></label><button class="btn">Save and restart</button></form></section>
 <section data-t="History" data-d="Undo a change" data-f="g"><p>Every preset, IR and global setting change made from here or by Claude. Undo puts back what that change replaced.</p><button class="btn sec" id="undoBtn">Undo the last change</button><div id="undoList"></div></section>
 <section data-t="Global settings" data-d="Global Settings and Global EQ" data-f="g"><p>The Stomp's Global Settings and Global EQ. They affect every preset; each change goes in the history.</p><div id="globList"></div></section>
@@ -220,7 +221,14 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 <div class="fm"><input type="file" id="irFile" accept=".wav,audio/*" aria-label="IR file"><select id="irSlot" aria-label="IR slot"></select><button class="btn sec" id="irBtn">Import IR</button></div></section>
 <section data-t="Model names"><p id="catInfo"></p></section>
 <section data-t="Claude (MCP)"><p>Lets Claude, or another MCP client, read and change the Stomp through this bridge.</p><div class="mrow"><span id="mcpState">MCP</span><button class="sw" id="mcpSw" aria-label="MCP on/off"></button></div><label>Address<span class="cp"><input type="text" id="mcpUrl" readonly aria-label="MCP address"><button class="btn sec" data-copy="mcpUrl">Copy</button></span></label><label>Add it to Claude Code (run on the computer)<span class="cp"><input type="text" id="mcpCmd" readonly aria-label="Claude Code command"><button class="btn sec" data-copy="mcpCmd">Copy</button></span></label><p id="mcpInfo"></p></section>
-<section data-t="Firmware" data-d="Update over Wi-Fi, device log"><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin" aria-label="Firmware file"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
+<section data-t="Firmware" data-d="Update over Wi-Fi, device log" data-p="esp"><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin" aria-label="Firmware file"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
+<section data-t="This PC" data-d="USB, HX Edit, LAN access" data-p="win"><p id="pcInfo"></p><button class="btn sec" id="pcRel"></button>
+<div class="mrow"><span>Hand the Stomp to HX Edit when it starts</span><button class="sw" id="pcAuto" aria-label="Hand the Stomp to HX Edit when it starts"></button></div>
+<div class="mrow"><span>Start with Windows</span><button class="sw" id="pcStart" aria-label="Start with Windows"></button></div>
+<div class="mrow"><span>LAN access (phone, other computers)</span><button class="sw" id="pcLan" aria-label="LAN access"></button></div>
+<p>With LAN access on, other devices need the link below once (it carries a token; MCP clients send it as Authorization: Bearer). Windows may ask whether to let HX Bridge through the firewall: allow it on private networks.</p>
+<div id="pcLanBox" hidden><label>Link for other devices<span class="cp"><input type="text" id="pcLanUrl" readonly aria-label="LAN link"><button class="btn sec" data-copy="pcLanUrl">Copy</button></span></label><button class="btn sec" id="pcNewTok">Make a new link</button></div>
+<p><a href="/log" target="_blank">Log</a></p></section>
 </div></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -329,19 +337,39 @@ function setPage(i){const s=SECS[i];MENU.hidden=!!s;SECS.forEach(x=>x.hidden=x!=
 function sum(i,t){MENU.children[i].querySelector('small').textContent=t}
 function renderStatus(){const open=ws&&ws.readyState==1,live=status.usb&&status.editor&&status.notify;
  $('dot').className='dot'+(open&&live?' ok':open?' warn':'');
- const st=!open?'offline':!status.usb?'no Stomp':live?'live':status.stuck?'Stomp not answering':'connecting to Stomp…';T('stxt',st);
+ const st=!open?'offline':!status.usb?(status.released?'handed to HX Edit':status.busy?(status.hxedit?'HX Edit has the Stomp':'Stomp in use elsewhere'):'no Stomp'):live?'live':status.stuck?'Stomp not answering':'connecting to Stomp…';T('stxt',st);
  $('banner').hidden=!(open&&status.usb&&status.stuck);
  T('connInfo',!open?'Not connected to the bridge.':`USB: ${status.usb?'connected':'no Stomp'} · storage ${status.cfg?'✓':'✗'} · editor ${status.editor?'✓':'✗'} · events ${status.notify?'✓':'✗'} · up ${Math.round((status.up||0)/60)} min`);
  T('wifiInfo',(status.sta?`Connected to ${status.sta} (${status.ip}, ${status.rssi} dBm). Also reachable as ${status.host}.local.`:'Not connected to a home network.')+(status.ap?` The bridge's own Wi-Fi "${status.apssid}" is on.`:''));
  for(const [id,k] of [['netHost','host'],['netAp','apssid']]){const e=$(id);if(e&&!e.value&&document.activeElement!==e&&status[k])e.value=status[k];}
- T('catInfo',status.catalog?(cat?`Catalog loaded: ${Object.keys(cat).length} models.`:'Catalog stored on the device.'):'No catalog on the device yet: blocks show as numbers. Run tools/make_catalog.py --upload hx-bridge.local on the PC.');
+ T('catInfo',status.catalog?(cat?`Catalog loaded: ${Object.keys(cat).length} models.`:'Catalog stored on the device.'):'No catalog on the device yet: blocks show as numbers. Run tools/make_catalog.py --upload '+(status.plat=='win'?'127.0.0.1:'+status.port:'hx-bridge.local')+' on the PC.');
  sum(0,open?st+' · up '+Math.round((status.up||0)/60)+' min':st);sum(1,status.sta?status.sta+' · '+status.rssi+' dBm':'Not connected');sum(2,status.host?status.host+'.local':'');
  sum(6,cat?Object.keys(cat).length+' models':status.catalog?'Stored on the device':'Not on the device yet');
  const mon=status.mcp!==false,mh=status.host?status.host+'.local':location.host,mu='http://'+mh+'/mcp';K($('mcpSw'),'on',mon);ap($('mcpSw'),mon);T('mcpState',mon?'MCP is on':'MCP is off');
  $('mcpUrl').value=mu;$('mcpCmd').value='claude mcp add --transport http --scope user hx-bridge '+mu;
- T('mcpInfo',(status.ip?`If ${mh} doesn't resolve on a device, use http://${status.ip}/mcp. `:'')+(mon?'There is no password: anyone on this Wi-Fi can use it while it is on.':'Claude gets "MCP is turned off" until you turn it back on.'));
+ const win=status.plat=='win',here=/^(127\.|localhost$|\[::1\]$)/.test(location.hostname);
+ if(win&&!here&&status.token)$('mcpCmd').value+=' --header "Authorization: Bearer '+status.token+'"';
+ if(win)T('mcpInfo',!mon?'Claude gets "MCP is turned off" until you turn it back on.':status.lan?'Programs on this PC use it as is; other computers need the token (Authorization: Bearer, as in the command above when this page is opened on one).':'Only programs on this PC can use it (LAN access is off).');
+ else T('mcpInfo',(status.ip?`If ${mh} doesn't resolve on a device, use http://${status.ip}/mcp. `:'')+(mon?'There is no password: anyone on this Wi-Fi can use it while it is on.':'Claude gets "MCP is turned off" until you turn it back on.'));
  sum(7,mon?'On · '+mh+'/mcp':'Off');
- if(status.catalog&&!cat)loadCat()}
+ renderPc();if(status.catalog&&!cat)loadCat()}
+// Windows build: the Stomp on the PC's USB is shared with HX Edit (one program at a time), LAN access.
+const PCI=SECS.findIndex(s=>s.dataset.p=='win');
+function renderPc(){const w=status.plat=='win',hx=status.hxedit,b=$('pcbBtn');
+ SECS.forEach((s,i)=>MENU.children[i].hidden=!!s.dataset.p&&s.dataset.p!==(status.plat||'esp'));
+ let t='',d='',a='';
+ if(w&&status.released){t='The Stomp is handed to HX Edit.';d=status.autorel&&hx?'The bridge takes it back when HX Edit quits.':'The bridge leaves it alone until you take it back.';a='take'}
+ else if(w&&status.busy){t=hx?'HX Edit has the Stomp.':'Another program has the Stomp.';d='The bridge takes it back as soon as it is let go.'}
+ else if(w&&status.usb&&hx){t='HX Edit is open, but the bridge has the Stomp.';d='Only one of them can use it at a time.';a='release'}
+ $('pcBanner').hidden=!t||!(ws&&ws.readyState==1);T('pcbT',t);T('pcbD',d);b.hidden=!a;b.textContent=a=='take'?'Take it back':'Release for HX Edit';b.dataset.a=a;
+ if(!w)return;
+ const sw=(id,v)=>{K($(id),'on',v);ap($(id),!!v)};sw('pcAuto',status.autorel);sw('pcStart',status.autostart);sw('pcLan',status.lan);
+ $('pcRel').hidden=!status.usb&&!status.released;$('pcRel').textContent=status.released?'Take the Stomp back':'Release the Stomp for HX Edit';$('pcRel').dataset.a=status.released?'take':'release';
+ T('pcInfo',`The Stomp ${status.usb?'is connected to':status.present?'is plugged into':'is not plugged into'} this PC's USB. The bridge answers at http://127.0.0.1:${status.port}/${status.lan?` and, from other devices, at ${status.ip}:${status.port}`:' (this PC only)'}. Its settings and undo history are in ${status.data}.`);
+ $('pcLanBox').hidden=!status.lan;$('pcLanUrl').value=status.lanurl||'';
+ sum(PCI,(status.usb?'Stomp connected':status.released?'Handed to HX Edit':status.busy?'HX Edit has the Stomp':'No Stomp')+(status.lan?' · LAN on':''))}
+function pcPost(o){fetch('/api/pc',{method:'POST',body:new URLSearchParams(o)}).then(r=>r.text().then(t=>toast(r.ok?t.trim().split('\n')[0]:'Could not change that'))).catch(()=>toast('Could not reach the bridge'))}
+function usbAct(a){fetch('/api/usb',{method:'POST',body:new URLSearchParams({action:a})}).then(r=>r.text()).then(t=>toast(t.trim())).catch(()=>toast('Could not reach the bridge'))}
 function renderPreset(){const c=$('presetCard');
  if(!P||!P.have){T('pnum',status.usb?'reading…':'-');T('pname',status.usb?'…':'No Stomp');return}
  K(c,'loading',!!P.loading);
@@ -619,6 +647,9 @@ function renderModels(){const f=$('mfilter').value.toLowerCase(),e=$('mlist');e.
  e.append(fr);if(!n)e.innerHTML='<div class="msg">No models match.</div>'}
 $('saveBtn').onclick=openSave;
 $('discBtn').onclick=()=>{if(!P||!dirty||!confirm(`Throw away the unsaved changes to "${P.name||'this preset'}" and reload it?`))return;dirty=false;renderSaveBtn();closePanel();send({t:'select',pos:P.pos});P.loading=true;renderPreset();toast('Changes discarded')};
+$('pcbBtn').onclick=()=>usbAct($('pcbBtn').dataset.a);$('pcRel').onclick=()=>usbAct($('pcRel').dataset.a);
+$('pcAuto').onclick=()=>pcPost({autorel:status.autorel?0:1});$('pcStart').onclick=()=>pcPost({autostart:status.autostart?0:1});
+$('pcLan').onclick=()=>pcPost({lan:status.lan?0:1});$('pcNewTok').onclick=()=>{if(confirm('Make a new link? Devices that use the old one have to open the new one.'))pcPost({newtoken:1})};
 $('mcpSw').onclick=async()=>{const on=status.mcp===false;status.mcp=on;renderStatus();try{const r=await fetch('/api/mcp',{method:'POST',body:new URLSearchParams({on:on?1:0})});if(!r.ok)throw 0;toast(on?'MCP turned on':'MCP turned off')}catch(e){status.mcp=!on;renderStatus();toast('Could not change MCP')}};
 qa('[data-copy]').forEach(b=>b.onclick=e=>{e.preventDefault();const i=$(b.dataset.copy);i.focus();i.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}if(ok)return toast('Copied');toast('Selected: copy it from the menu');navigator.clipboard&&navigator.clipboard.writeText(i.value).then(()=>toast('Copied'),()=>{})});
 $('pclose').onclick=()=>closePanel();

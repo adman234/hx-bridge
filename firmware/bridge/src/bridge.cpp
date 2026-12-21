@@ -1357,8 +1357,15 @@ static void health() {
 
 static void task(void *) {
   for (;;) {
+    if (usbh::releaseRequested()) {  // Windows: handing the Stomp to HX Edit; close our sessions first
+      if (usbh::ready()) hx::closeAll();
+      usbh::release();
+    }
     usbh::Event e = usbh::service();
     if (e == usbh::ATTACHED) {
+      // Host packets must stay short packets: 44 data bytes at full speed (60-byte packets), 492
+      // at high speed (508). Either way 512-byte windows split as 44 x 11 + 28 or 492 + 20.
+      hx::tune.piece = usbh::maxPacket() - 20;
       hx::markAllDown();
       lastAnyUp = millis();
       delay(300);
