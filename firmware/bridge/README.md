@@ -52,16 +52,20 @@ Names, ranges, units and choice names come from HX Edit's res folder, which belo
 
 ## Code layout
 
+The same code also builds for Windows (`windows/`, see its README): everything below except `usbhost.cpp`, `esp32.cpp`, `main.cpp`, `crumb.cpp` and `net.h`, which the Windows build replaces with its own.
+
 | File | What it does |
 |---|---|
-| `src/usbhost.*` | Finds the Stomp, claims if0, one IN transfer always pending, blocking OUT |
+| `src/usbhost.*` | Finds the Stomp, claims if0, one IN transfer always pending, blocking OUT. `maxPacket()` tells the protocol the packet size (64 here, 512 on a PC) |
 | `src/hxproto.*` | Channels 1001/1080/1002: handshake and open, seq and byte-counter arg, ack per data packet, reassembly, keepalives, request/reply by tx id, notification callback |
 | `src/mp.h` | Type-tolerant helpers over mpack's node API (integer keys, any int width) |
 | `src/bridge.*` | Protocol task: connect and reconnect, preset list (op 1), current preset (op 23) and blob (op 22), notifications into state, commands from the page and MCP |
 | `src/store.*` | Stored presets (op 4 read, op 8 write, op 6 rename, op 71 save), global settings (op 24/25, op 85 for all at once), IRs (op 13/12/11/9/15) and the undo log |
 | `src/mcp.*` | The MCP endpoint and its tools |
 | `src/state.h` | The mirrored device state, guarded by a mutex |
-| `src/web.*`, `src/index_html.h` | Async web server, WebSocket `/ws`, OTA, Wi-Fi settings, catalog upload, the page |
+| `src/web.*`, `src/index_html.h` | Async web server, WebSocket `/ws`, catalog upload, the page |
+| `src/platform.h`, `src/esp32.cpp` | What differs per platform: Wi-Fi status, Wi-Fi settings and OTA (`/wifi`, `/update`) on the ESP32 |
+| `src/main.cpp`, `src/net.h`, `src/crumb.*` | ESP32 startup, Wi-Fi and access point, the crash breadcrumb |
 
 ### Reconnecting
 
