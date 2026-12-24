@@ -15,7 +15,7 @@ through the bridge.
 
 Known losses, all checked against 128 stored presets and HX Edit's backup of them: an .hlx keeps
 floats at 6 significant digits; it doesn't keep the order of the 2nd+ assignments on one footswitch,
-the firmware version that made the preset, or two snapshot counters (blob 10.7/10.8). Command
+the firmware version that made the preset, or a snapshot counter (blob 10.7). Command
 Center types other than looper (16) and program change (19) keep their values unnamed.
 
 The model and parameter names come from HX Edit's own files (Helix.sym, *.models), read from the
@@ -624,7 +624,9 @@ def to_blob_raw(cat, h: dict, np_fix=None) -> dict:
     raw = {7: {36: b"P36\0", 35: h.get("device_version", 58720256), 37: _b((h.get("meta") or {}).get("build_sha", ""))},
            0: {21: 1 if sabj else 0, 22: chain}, 1: None,
            3: {7: g.get("@pedalstate", 2), 8: c3}, 4: c4, 2: c2, 5: g5, 6: {98: cur, 26: 0},
-           10: {6: g.get("@current_snapshot", 0), 7: 0, 8: 0, 9: 20, 10: snaps, 13: [True] * 20}}
+           # 10.8 = number of controller assignments. If it is too low, the Stomp takes an edited parameter
+           # for a new assignment and gives every snapshot the same value.
+           10: {6: g.get("@current_snapshot", 0), 7: 0, 8: len(ctl), 9: 20, 10: snaps, 13: [True] * 20}}
     if tone.get("irUuidTable"):
         t = tone["irUuidTable"]
         raw[12] = [_b(t.get(f"{n:03}", "")) for n in range(128)]
@@ -674,7 +676,7 @@ def _norm(o, path=()):
     return o
 
 
-IGNORE = [(7, 35), (10, 7), (10, 8)]  # not in an .hlx: firmware that made it, two snapshot counters
+IGNORE = [(7, 35), (10, 7)]  # not in an .hlx: firmware that made it, a snapshot counter
 
 
 def test_import(folder: Path, hxb: Path):
