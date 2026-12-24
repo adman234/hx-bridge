@@ -12,6 +12,8 @@ static usb_host_client_handle_t client;
 static usb_device_handle_t dev = nullptr;
 static volatile uint8_t newDevAddr = 0;
 static volatile bool devGone = false;
+static volatile bool recovering = false;
+static uint8_t devAddr = 0, reopenTries = 0;
 static QueueHandle_t inQ;
 static SemaphoreHandle_t outDone;
 static usb_transfer_t *inXfer = nullptr, *outXfer = nullptr;
@@ -104,6 +106,12 @@ static void strDesc(char *out, size_t n, const usb_str_desc_t *s) {
 static void closeDevice() {
   claimed = false;
   if (dev) {
+    if (inPending && !devGone) {  // still plugged in (recover): cancel the pending IN transfer
+      usb_host_endpoint_halt(dev, EP_IN);
+      usb_host_endpoint_flush(dev, EP_IN);
+      for (int i = 0; i < 20 && inPending; i++) delay(10);
+      usb_host_endpoint_clear(dev, EP_IN);
+    }
     // Let the pending IN transfer finish (it ends with an error once the device is gone).
     for (int i = 0; i < 50 && inPending; i++) delay(10);
     usb_host_interface_release(client, dev, HX_IFACE);
@@ -123,6 +131,7 @@ static bool openDevice(uint8_t addr) {
     dev = nullptr;
     return false;
   }
+  devAddr = addr;
   usb_device_info_t info;
   usb_host_device_info(dev, &info);
   const usb_device_desc_t *dd;
@@ -187,8 +196,20 @@ static bool openDevice(uint8_t addr) {
 }
 
 Event service() {
+  if (recovering && !devGone) {
+    recovering = false;
+    if (claimed) {
+      uint8_t a = devAddr;
+      closeDevice();
+      logf("usb: reconnecting to the Stomp");
+      reopenTries = 10;
+      newDevAddr = a;  // still plugged in: the next call opens it again, which resets both endpoints
+      return DETACHED;
+    }
+  }
   if (devGone) {
-    devGone = false;
+    devGone = recovering = false;
+    reopenTries = 0;
     bool was = claimed;
     closeDevice();
     logf("usb: device unplugged");
@@ -198,12 +219,26 @@ Event service() {
     uint8_t a = newDevAddr;
     newDevAddr = 0;
     if (dev) closeDevice();
-    if (openDevice(a)) return ATTACHED;
+    if (openDevice(a)) {
+      reopenTries = 0;
+      return ATTACHED;
+    }
+    if (reopenTries > 0 && !devGone) {  // after recover() it is still plugged in: try again
+      reopenTries--;
+      delay(500);
+      newDevAddr = a;
+    }
   }
   return NONE;
 }
 
-bool ready() { return claimed && !devGone; }
+bool ready() { return claimed && !devGone && !recovering; }
+
+void recover(const char *why) {
+  if (!claimed || recovering) return;
+  logf("usb: recovering: %s", why);
+  recovering = true;
+}
 
 bool send(const uint8_t *d, size_t n) {
   if (!ready() || n > XFER_SIZE) return false;
@@ -224,6 +259,8 @@ bool send(const uint8_t *d, size_t n) {
     esp_err_t c = usb_host_endpoint_clear(dev, EP_OUT);
     logf("usb: OUT timed out; cancelled (halt %s, flush %s, %s, clear %s)", esp_err_to_name(h), esp_err_to_name(f),
          done ? "callback" : "no callback", esp_err_to_name(c));
+    // The clear above reset only this side's data toggle, so the endpoints have to start over.
+    recover("it stopped taking data");
     return false;
   }
   if (outStatus != USB_TRANSFER_STATUS_COMPLETED) {

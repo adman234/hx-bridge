@@ -28,6 +28,10 @@ bool recv(Pkt &p, uint32_t ms);              // next IN packet
 void stats(uint32_t &inPackets, uint32_t &dropped);
 // The bulk endpoints' max packet size: 64 at full speed (ESP32), 512 at high speed (PC).
 uint16_t maxPacket();
+// The Stomp stopped taking or sending anything: let go of the interface and claim it again, which
+// resets both endpoints. service() reports DETACHED, then ATTACHED. send() does this by itself when
+// a transfer times out. It brings a frozen Stomp back without a power cycle.
+void recover(const char *why);
 // Windows: the page or tray asked to hand the Stomp to HX Edit (WinUSB allows one owner). The
 // bridge task closes the channels, then calls release(); service() reports DETACHED and the
 // Stomp is left alone until it is taken back. Always false on the ESP32.

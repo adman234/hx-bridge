@@ -336,7 +336,7 @@ void webBegin() {
 #if HX_DEV
   // Development build only (env xiao-dev): raw protocol access that bypasses the bridge's
   // checks and the undo log. The normal build leaves all of these out.
-  // Recovery testing: /api/debug?ch=editor&action=reopen|mute
+  // Recovery testing: /api/debug?ch=editor&action=reopen|mute, ?action=recover
   server.on("/api/debug", HTTP_GET, [](AsyncWebServerRequest *r) {
     String ch = r->hasParam("ch") ? r->getParam("ch")->value() : "";
     String act = r->hasParam("action") ? r->getParam("action")->value() : "";
@@ -348,10 +348,10 @@ void webBegin() {
     }
     c.kind = C_DEBUG;
     c.a = ch == "cfg" ? 0 : ch == "editor" ? 1 : ch == "notify" ? 2 : -1;
-    c.b = act == "mute" ? 1 : act == "crash" ? 2 : 0;
-    if (act == "crash") c.a = 0;
-    if (c.a < 0 || (act != "mute" && act != "reopen" && act != "crash"))
-      return r->send(400, "text/plain", "ch=cfg|editor|notify&action=reopen|mute, or action=crash\n");
+    c.b = act == "mute" ? 1 : act == "crash" ? 2 : act == "recover" ? 3 : 0;
+    if (act == "crash" || act == "recover") c.a = 0;
+    if (c.a < 0 || (act != "mute" && act != "reopen" && act != "crash" && act != "recover"))
+      return r->send(400, "text/plain", "ch=cfg|editor|notify&action=reopen|mute, or action=crash|recover\n");
     bridgeCommand(c);
     r->send(200, "text/plain", "ok\n");
   });

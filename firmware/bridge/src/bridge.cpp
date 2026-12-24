@@ -1208,6 +1208,8 @@ static void runCommand(const Cmd &c) {
         logf("debug: restarting without closing the channels");
         delay(300);
         ESP.restart();
+      } else if (c.b == 3) {
+        usbh::recover("debug");
       } else if (c.b == 1) {
         logf("debug: no more keepalives on %s", ch.name);
         ch.mute = true;
@@ -1317,6 +1319,18 @@ static bool openChannel(hx::Channel &c) {
 static void health() {
   uint32_t now = millis();
   bool changed = false;
+  // Every open channel hears from the Stomp at least once a second. All of them silent: its USB side
+  // froze (seen 2026-12-24, both directions within 0.2 s). Starting the endpoints over clears that.
+  bool anyOpen = false, allSilent = true;
+  for (hx::Channel *c : {&hx::cfg, &hx::editor, &hx::notify})
+    if (c->up) {
+      anyOpen = true;
+      if ((int32_t)(now - c->lastRx) < 4000) allSilent = false;
+    }
+  if (anyOpen && allSilent) {
+    usbh::recover("nothing received for 4 s");
+    return;
+  }
   for (hx::Channel *c : {&hx::cfg, &hx::editor, &hx::notify}) {
     // The device answers each of our keepalives with its own; silence or repeated request
     // failures mean the channel is gone. (Opening another channel pumps packets, so take the
@@ -1325,7 +1339,7 @@ static void health() {
     int32_t silent = (int32_t)(now - c->lastRx);
     if (c->up && (c->fails >= 2 || (c->keepalivesIn > 0 && silent > 8000))) {
       logf("%s channel stopped answering (fails %d, silent %ld ms, seq %u, rx %lu, device has %lu, sent %lu); reopening", c->name, c->fails,
-           (long)silent, c->seq, (unsigned long)c->rx, (unsigned long)(c->lastAckArg - 0x1000), (unsigned long)c->txCount);
+           (long)silent, c->seq, (unsigned long)c->rx, (unsigned long)(c->devGot - 0x200), (unsigned long)c->txCount);
       c->up = false;
       c->retryAt = now;
       changed = true;

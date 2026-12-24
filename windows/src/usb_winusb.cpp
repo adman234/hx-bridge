@@ -37,7 +37,7 @@ static HANDLE outEvent = nullptr;
 static std::thread reader;
 static std::atomic<bool> claimed{false}, gone{false}, stopping{false}, relReq{false}, relState{false}, isBusy{false},
     isPresent{false};
-static bool detachPending = false;
+static bool detachPending = false, recovering = false;
 static uint16_t mps = 512;
 static std::atomic<uint32_t> lastTry{0};
 static std::atomic<uint32_t> inPackets{0}, dropped{0};
@@ -45,6 +45,39 @@ static std::mutex qm;
 static std::condition_variable qcv;
 static std::deque<Pkt> q;
 static DWORD lastOpenErr = 0;
+
+// The last transfers in both directions, written to the log when the Stomp stops taking packets, so a
+// lock-up can be explained afterwards.
+struct Trace {
+  uint32_t ms;
+  uint16_t len;
+  char dir;  // '<' from the Stomp, '>' to it, 'x' a send that timed out
+  uint8_t head[24];
+};
+static const int TRACE_N = 60;
+static Trace trace[TRACE_N];
+static uint32_t traceN = 0;
+static std::mutex tm_;
+static std::atomic<uint32_t> lastIn{0};
+
+static void note(char dir, const uint8_t *d, size_t n) {
+  std::lock_guard<std::mutex> l(tm_);
+  Trace &t = trace[traceN++ % TRACE_N];
+  t = Trace{(uint32_t)millis(), (uint16_t)n, dir, {}};
+  memcpy(t.head, d, n < sizeof t.head ? n : sizeof t.head);
+}
+
+static void dumpTrace() {
+  std::lock_guard<std::mutex> l(tm_);
+  uint32_t now = millis();
+  logf("usb: the last transfers (ms ago, direction, bytes, first bytes):");
+  for (uint32_t i = traceN > TRACE_N ? traceN - TRACE_N : 0; i < traceN; i++) {
+    const Trace &t = trace[i % TRACE_N];
+    char hex[3 * sizeof t.head + 1] = "";
+    for (size_t k = 0; k < sizeof t.head && k < t.len; k++) snprintf(hex + 3 * k, 4, "%02x ", t.head[k]);
+    logf("  -%5u %c %3u  %s", (unsigned)(now - t.ms), t.dir, t.len, hex);
+  }
+}
 
 static std::wstring findDevice() {
   std::wstring found;
@@ -87,6 +120,8 @@ static void readerLoop() {
       break;
     }
     inPackets++;
+    lastIn = millis();
+    note('<', buf[i], n);
     {
       std::lock_guard<std::mutex> l(qm);
       if (q.size() >= QUEUE_MAX) dropped++;
@@ -215,7 +250,11 @@ Event service() {
   }
   if (claimed && gone) {
     closeDevice();
-    logf("usb: device unplugged (or the pipe broke)");
+    if (recovering) {
+      logf("usb: reconnecting to the Stomp");
+      lastTry = millis() - 700;  // give it a moment, then open again
+    } else logf("usb: device unplugged (or the pipe broke)");
+    recovering = false;
     return DETACHED;
   }
   if (claimed) return NONE;
@@ -234,6 +273,8 @@ Event service() {
 
 bool ready() { return claimed && !gone; }
 
+void recover(const char *why);
+
 bool send(const uint8_t *d, size_t n) {
   if (!ready() || n > XFER_SIZE) return false;
   OVERLAPPED o{};
@@ -250,7 +291,14 @@ bool send(const uint8_t *d, size_t n) {
     WinUsb_AbortPipe(wu, EP_OUT);
     DWORD k;
     WinUsb_GetOverlappedResult(wu, &o, &k, TRUE);
-    logf("usb: OUT timed out; cancelled");
+    note('x', d, n);
+    logf("usb: OUT timed out; cancelled (nothing received for %u ms)", (unsigned)(millis() - lastIn));
+    static uint32_t dumped = 0;
+    if (!dumped || millis() - dumped > 60000) {
+      dumped = millis();
+      dumpTrace();
+    }
+    recover("it stopped taking data");
     return false;
   }
   DWORD done = 0;
@@ -258,6 +306,7 @@ bool send(const uint8_t *d, size_t n) {
     logf("usb: OUT failed: error %lu (%lu of %u B)", GetLastError(), done, (unsigned)n);
     return false;
   }
+  note('>', d, n);
   return true;
 }
 
@@ -275,6 +324,13 @@ void stats(uint32_t &in, uint32_t &drop) {
 }
 
 uint16_t maxPacket() { return mps; }
+
+void recover(const char *why) {
+  if (!claimed || gone) return;
+  logf("usb: recovering: %s", why);
+  recovering = true;
+  gone = true;
+}
 
 bool releaseRequested() { return relReq; }
 
