@@ -211,9 +211,9 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 <div class="sheet" id="setSheet" aria-labelledby="setTitle"><div class="box"><div class="hd"><button class="ib" id="setBack" data-i="left" aria-label="Back to settings" hidden></button><b id="setTitle">Settings</b><button data-close></button></div>
 <div class="set" id="setBody"><nav class="menu" id="setMenu"></nav>
 <section data-t="Connection"><p id="connInfo"></p><button class="btn sec" id="refresh">Re-read presets</button></section>
-<section data-t="Home Wi-Fi" data-p="esp"><p id="wifiInfo"></p>
+<section data-t="Home Wi-Fi" data-p="esp32"><p id="wifiInfo"></p>
 <form method="post" action="/wifi" class="fm"><input type="text" name="ssid" placeholder="Wi-Fi name" aria-label="Wi-Fi name" autocomplete="off"><input type="password" name="pass" placeholder="Password" aria-label="Wi-Fi password"><button class="btn">Save and restart</button></form></section>
-<section data-t="Name and access point" data-p="esp"><p>The bridge answers at <i>name</i>.local. Its own Wi-Fi comes on only when it can't join the home Wi-Fi.</p>
+<section data-t="Name and access point" data-p="esp32"><p>The bridge answers at <i>name</i>.local. Its own Wi-Fi comes on only when it can't join the home Wi-Fi.</p>
 <form method="post" action="/wifi" onsubmit="if(!this.appass.value)this.appass.disabled=true" class="fm"><label>Name (a-z, 0-9, -)<input type="text" name="host" id="netHost" pattern="[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?" required autocomplete="off"></label><label>Access point name<input type="text" name="apssid" id="netAp" maxlength="32" required autocomplete="off"></label><label>Access point password<input type="password" name="appass" minlength="8" maxlength="63" placeholder="unchanged" autocomplete="new-password"></label><button class="btn">Save and restart</button></form></section>
 <section data-t="History" data-d="Undo a change" data-f="g"><p>Every preset, IR and global setting change made from here or by Claude. Undo puts back what that change replaced.</p><button class="btn sec" id="undoBtn">Undo the last change</button><div id="undoList"></div></section>
 <section data-t="Global settings" data-d="Global Settings and Global EQ" data-f="g"><p>The Stomp's Global Settings and Global EQ. They affect every preset; each change goes in the history.</p><div id="globList"></div></section>
@@ -221,7 +221,7 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 <div class="fm"><input type="file" id="irFile" accept=".wav,audio/*" aria-label="IR file"><select id="irSlot" aria-label="IR slot"></select><button class="btn sec" id="irBtn">Import IR</button></div></section>
 <section data-t="Model names"><p id="catInfo"></p></section>
 <section data-t="Claude (MCP)"><p>Lets Claude, or another MCP client, read and change the Stomp through this bridge.</p><div class="mrow"><span id="mcpState">MCP</span><button class="sw" id="mcpSw" aria-label="MCP on/off"></button></div><label>Address<span class="cp"><input type="text" id="mcpUrl" readonly aria-label="MCP address"><button class="btn sec" data-copy="mcpUrl">Copy</button></span></label><label>Add it to Claude Code (run on the computer)<span class="cp"><input type="text" id="mcpCmd" readonly aria-label="Claude Code command"><button class="btn sec" data-copy="mcpCmd">Copy</button></span></label><p id="mcpInfo"></p></section>
-<section data-t="Firmware" data-d="Update over Wi-Fi, device log" data-p="esp"><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin" aria-label="Firmware file"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
+<section data-t="Firmware" data-d="Update over Wi-Fi, device log" data-p="esp32"><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin" aria-label="Firmware file"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
 <section data-t="This PC" data-d="USB, HX Edit, LAN access" data-p="win"><p id="pcInfo"></p><button class="btn sec" id="pcRel"></button>
 <div class="mrow"><span>Hand the Stomp to HX Edit when it starts</span><button class="sw" id="pcAuto" aria-label="Hand the Stomp to HX Edit when it starts"></button></div>
 <div class="mrow"><span>Start with Windows</span><button class="sw" id="pcStart" aria-label="Start with Windows"></button></div>
@@ -356,7 +356,7 @@ function renderStatus(){const open=ws&&ws.readyState==1,live=status.usb&&status.
 // Windows build: the Stomp on the PC's USB is shared with HX Edit (one program at a time), LAN access.
 const PCI=SECS.findIndex(s=>s.dataset.p=='win');
 function renderPc(){const w=status.plat=='win',hx=status.hxedit,b=$('pcbBtn');
- SECS.forEach((s,i)=>MENU.children[i].hidden=!!s.dataset.p&&s.dataset.p!==(status.plat||'esp'));
+ SECS.forEach((s,i)=>MENU.children[i].hidden=!!s.dataset.p&&s.dataset.p!==(status.plat||'esp32'));
  let t='',d='',a='';
  if(w&&status.released){t='The Stomp is handed to HX Edit.';d=status.autorel&&hx?'The bridge takes it back when HX Edit quits.':'The bridge leaves it alone until you take it back.';a='take'}
  else if(w&&status.busy){t=hx?'HX Edit has the Stomp.':'Another program has the Stomp.';d='The bridge takes it back as soon as it is let go.'}

@@ -4,6 +4,8 @@
 #include <math.h>
 #include <strings.h>
 
+#include <algorithm>
+#include <functional>
 #include <vector>
 
 #include "hxproto.h"
@@ -283,57 +285,108 @@ static String pathOf(uint32_t seq) {
   return p;
 }
 
+// Flash work can take seconds on the ESP32 (opening up to 40 undo files, working out the free
+// space), and the Stomp chokes when nobody reads its USB messages for that long: it then stops
+// taking anything until its power is cycled (seen 2026-12-24 while it was sending ~10 setting
+// notifications a second). So the flash work runs on a helper task while this one, the bridge
+// task, keeps reading USB and sending keepalives; it still waits, so the order is unchanged.
+// The helper runs on core 1, below the bridge task: the task watchdog (5 s) checks core 0's idle
+// task and the web server's task, so neither may be held up by a long job.
+static void fsJob(const std::function<void()> &fn) {
+#ifdef HX_WINDOWS
+  fn();  // files on a PC are quick
+#else
+  struct Job {
+    const std::function<void()> *fn;
+    volatile bool done;
+  } job{&fn, false};
+  auto run = [](void *p) {
+    Job *j = (Job *)p;
+    (*j->fn)();
+    j->done = true;
+    vTaskDelete(nullptr);
+  };
+  if (xTaskCreatePinnedToCore(run, "fs", 8192, &job, 2, nullptr, 1) != pdPASS) {
+    fn();
+    return;
+  }
+  while (!job.done) {
+    hx::pump(5);
+    hx::keepalives();
+  }
+#endif
+}
+
+// What's in the undo log, oldest first (guarded by st::lock), read from flash once at startup.
+// Listing used to open every file, in the web server's task: with 40 entries that could take
+// longer than the task watchdog allows, and it restarted the XIAO (2026-12-24, list_undo).
+static std::vector<UndoInfo> undoIndex;
+
 static void prune() {
   // Keeps the newest UNDO_KEEP entries, and at least 64 KB free.
   for (int round = 0; round < UNDO_KEEP + 8; round++) {
-    uint32_t oldest = 0, count = 0;
-    File d = LittleFS.open(DIR);
-    if (!d) return;
-    for (File f = d.openNextFile(); f; f = d.openNextFile()) {
-      uint32_t s = strtoul(f.name(), nullptr, 10);
-      if (s && (!oldest || s < oldest)) oldest = s;
-      count++;
-    }
-    d.close();
-    bool lowSpace = LittleFS.totalBytes() - LittleFS.usedBytes() < 64 * 1024;
-    if (!oldest || (count <= (uint32_t)UNDO_KEEP && !lowSpace) || count <= 1) return;
+    st::lock();
+    size_t count = undoIndex.size();
+    uint32_t oldest = count ? undoIndex.front().seq : 0;
+    st::unlock();
+    if (count <= 1) return;
+    if (count <= (size_t)UNDO_KEEP && LittleFS.totalBytes() - LittleFS.usedBytes() >= 64 * 1024) return;
     LittleFS.remove(pathOf(oldest));
+    st::lock();
+    undoIndex.erase(undoIndex.begin());
+    st::unlock();
   }
 }
 
 void begin() {
   if (!LittleFS.exists(DIR)) LittleFS.mkdir(DIR);
   File d = LittleFS.open(DIR);
-  uint32_t mx = 0;
+  std::vector<UndoInfo> found;
   if (d) {
     std::vector<String> stale;
     for (File f = d.openNextFile(); f; f = d.openNextFile()) {
       uint32_t m = 0;
-      if (f.read((uint8_t *)&m, 4) != 4 || m != MAGIC) stale.push_back(String(DIR) + "/" + f.name());
-      else mx = max<uint32_t>(mx, strtoul(f.name(), nullptr, 10));
+      UndoInfo u;
+      if (f.read((uint8_t *)&m, 4) != 4 || m != MAGIC || f.read((uint8_t *)&u, sizeof u) != sizeof u) {
+        stale.push_back(String(DIR) + "/" + f.name());
+        continue;
+      }
+      u.seq = strtoul(f.name(), nullptr, 10);
+      found.push_back(u);
     }
     d.close();
-    for (auto &p : stale) LittleFS.remove(p);  // an older entry format
+    for (auto &p : stale) LittleFS.remove(p);  // an older entry format, or cut short
   }
-  nextSeq = mx + 1;
-  logf("undo log: next entry %lu", (unsigned long)nextSeq);
+  std::sort(found.begin(), found.end(), [](const UndoInfo &a, const UndoInfo &b) { return a.seq < b.seq; });
+  nextSeq = found.empty() ? 1 : found.back().seq + 1;
+  size_t n = found.size();
+  st::lock();
+  undoIndex.swap(found);
+  st::unlock();
+  logf("undo log: %u entries, next %lu", (unsigned)n, (unsigned long)nextSeq);
 }
 
 static bool saveEntry(UndoInfo &u, const uint8_t *blob) {
   u.seq = nextSeq++;
   u.group = curGroup ? curGroup : u.seq;
   u.undone = false;
-  File f = LittleFS.open(pathOf(u.seq), "w");
-  if (!f) return false;
-  bool ok = f.write((const uint8_t *)&MAGIC, 4) == 4 && f.write((const uint8_t *)&u, sizeof u) == sizeof u;
-  if (ok && u.len) ok = f.write(blob, u.len) == u.len;
-  f.close();
-  if (!ok) {
-    LittleFS.remove(pathOf(u.seq));
-    return false;
-  }
-  prune();
-  return true;
+  bool ok = false;
+  fsJob([&] {
+    File f = LittleFS.open(pathOf(u.seq), "w");
+    if (!f) return;
+    ok = f.write((const uint8_t *)&MAGIC, 4) == 4 && f.write((const uint8_t *)&u, sizeof u) == sizeof u;
+    if (ok && u.len) ok = f.write(blob, u.len) == u.len;
+    f.close();
+    if (!ok) {
+      LittleFS.remove(pathOf(u.seq));
+      return;
+    }
+    st::lock();
+    undoIndex.push_back(u);
+    st::unlock();
+    prune();
+  });
+  return ok;
 }
 
 static bool loadEntry(uint32_t seq, UndoInfo &u, uint8_t **blob) {
@@ -366,6 +419,10 @@ static void markUndone(uint32_t seq) {
     f.write((const uint8_t *)&u, sizeof u);
   }
   f.close();
+  st::lock();
+  for (auto &e : undoIndex)
+    if (e.seq == seq) e.undone = true;
+  st::unlock();
 }
 
 bool remember(int pos, const char *curName, const char *what) {
@@ -418,13 +475,9 @@ bool rememberIr(int slot, const char *what, bool knownEmpty) {
 
 int listUndo(UndoInfo *out, int max) {
   int n = 0;
-  for (uint32_t s = nextSeq - 1; s >= 1 && n < max; s--) {
-    if (!LittleFS.exists(pathOf(s))) {
-      if (nextSeq - s > (uint32_t)UNDO_KEEP + 16) break;
-      continue;
-    }
-    if (loadEntry(s, out[n], nullptr)) n++;
-  }
+  st::lock();
+  for (size_t i = undoIndex.size(); i > 0 && n < max; i--) out[n++] = undoIndex[i - 1];
+  st::unlock();
   return n;
 }
 
@@ -474,7 +527,7 @@ static int undoOne(const UndoInfo &u, const uint8_t *blob, const char *what, cha
       else snprintf(msg, cap, "emptying IR slot %d failed (%d)", u.pos + 1, st);
     }
   }
-  if (st == 0) markUndone(u.seq);
+  if (st == 0) fsJob([&] { markUndone(u.seq); });
   return st;
 }
 
@@ -503,7 +556,9 @@ int undo(uint32_t seq, char *msg, size_t cap) {
     UndoInfo u;
     uint8_t *blob = nullptr;
     char part[90];
-    if (!loadEntry(list[i].seq, u, &blob)) {
+    bool loaded = false;
+    fsJob([&] { loaded = loadEntry(list[i].seq, u, &blob); });
+    if (!loaded) {
       snprintf(part, sizeof part, "entry #%lu unreadable", (unsigned long)list[i].seq);
       st = -1;
     } else {
