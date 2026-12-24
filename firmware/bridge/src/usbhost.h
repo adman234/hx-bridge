@@ -17,7 +17,8 @@ struct Pkt {
   uint8_t data[XFER_SIZE];
 };
 
-enum Event { NONE, ATTACHED, DETACHED };
+// RESET: detached by recover(), with the Stomp still plugged in and still holding our sessions.
+enum Event { NONE, ATTACHED, DETACHED, RESET };
 
 void begin();
 // Called from the protocol task only: handles plug/unplug, returns what changed.
@@ -29,7 +30,7 @@ void stats(uint32_t &inPackets, uint32_t &dropped);
 // The bulk endpoints' max packet size: 64 at full speed (ESP32), 512 at high speed (PC).
 uint16_t maxPacket();
 // The Stomp stopped taking or sending anything: let go of the interface and claim it again, which
-// resets both endpoints. service() reports DETACHED, then ATTACHED. send() does this by itself when
+// resets both endpoints. service() reports RESET, then ATTACHED. send() does this by itself when
 // a transfer times out. It brings a frozen Stomp back without a power cycle.
 void recover(const char *why);
 // Windows: the page or tray asked to hand the Stomp to HX Edit (WinUSB allows one owner). The

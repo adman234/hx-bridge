@@ -428,6 +428,14 @@ static bool readCurrent() {
 // ---------------------------------------------------------------- notifications
 
 static void onNotify(int ev, mpack_node_t p, mpack_node_t whole) {
+  // 22 without a setting id comes about 13 times a second while there is signal. It means nothing
+  // to us, and logging it pushed everything else out of the log within seconds.
+  if (ev == 22 && mpInt(mpGet(p, 118), -1) < 0) {
+    static bool seen = false;
+    if (!seen) logf("notify 22 without a setting (signal present); not logged again");
+    seen = true;
+    return;
+  }
   // Knob turns (30) and block focus (39) come in bursts: log only the first of each burst.
   static uint32_t lastBurst = 0;
   bool burst = ev == 30 || ev == 39;
@@ -1210,6 +1218,9 @@ static void runCommand(const Cmd &c) {
         ESP.restart();
       } else if (c.b == 3) {
         usbh::recover("debug");
+      } else if (c.b == 4) {
+        logf("debug: ignoring the Stomp for 10 s");
+        delay(10000);
       } else if (c.b == 1) {
         logf("debug: no more keepalives on %s", ch.name);
         ch.mute = true;
@@ -1345,6 +1356,9 @@ static void health() {
       changed = true;
     }
     if (!c->up && (int32_t)(now - c->retryAt) >= 0) {
+      // Nothing open: only try the first channel, so a Stomp that doesn't answer holds up the
+      // rest of the bridge (and with it the web page) as little as possible.
+      if (c != &hx::cfg && !hx::cfg.up && !hx::editor.up && !hx::notify.up) continue;
       openChannel(*c);
       changed = true;
     }
@@ -1370,7 +1384,20 @@ static void health() {
 }
 
 static void task(void *) {
+  bool wasReset = false;
   for (;;) {
+#ifndef HX_WINDOWS
+    static uint32_t hungLogged = 0;
+    uint32_t hung = hungSeconds();
+    if (hung && hung != hungLogged) logf("watchdog: a task has not answered for %lu s", (unsigned long)hung);
+    hungLogged = hung;
+    if (hung >= 15) {
+      logf("watchdog: closing the channels and restarting");
+      if (usbh::ready()) hx::closeAll();
+      delay(100);
+      ESP.restart();
+    }
+#endif
     if (usbh::releaseRequested()) {  // Windows: handing the Stomp to HX Edit; close our sessions first
       if (usbh::ready()) hx::closeAll();
       usbh::release();
@@ -1384,15 +1411,17 @@ static void task(void *) {
       hx::tune.piece = hs ? usbh::maxPacket() - 16 : 44;
       hx::tune.fullData = hs ? hx::tune.piece : 0;
       hx::tune.credit = hs;
-      hx::markAllDown();
+      hx::markAllDown(wasReset);
+      wasReset = false;
       lastAnyUp = millis();
       delay(300);
       openChannel(hx::cfg);
       openChannel(hx::editor);
       openChannel(hx::notify);
       sendStatus();
-    } else if (e == usbh::DETACHED) {
-      hx::markAllDown();
+    } else if (e == usbh::DETACHED || e == usbh::RESET) {
+      wasReset = e == usbh::RESET;
+      hx::markAllDown(wasReset);
       lock();
       S.stuck = false;
       S.havePreset = false;

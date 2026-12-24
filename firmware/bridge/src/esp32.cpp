@@ -4,6 +4,8 @@
 #include <Preferences.h>
 #include <Update.h>
 #include <WiFi.h>
+#include <esp_task_wdt.h>
+#include <esp_timer.h>
 
 #include "bridge.h"
 #include "log.h"
@@ -100,3 +102,25 @@ void platformLoop() {
     ESP.restart();
   }
 }
+
+// ---------------------------------------------------------------- task watchdog
+// The default watchdog resets the chip after 5 s. The Stomp then sees a USB reset with its channels
+// still open, and in about half of the cases it answers nothing until it is replugged (tested
+// 2026-12-24: no close, endpoint, interface or configuration reset wakes it). So a hung task gets
+// 15 s to come back, and then the bridge task closes the channels before it restarts. Only if that
+// doesn't happen either (the bridge task itself hangs) does the chip reset the hard way, after 30 s.
+static const uint32_t WDT_S = 5;
+static volatile uint32_t wdtHits = 0, wdtLast = 0;
+
+extern "C" void IRAM_ATTR esp_task_wdt_isr_user_handler(void) {
+  uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+  wdtHits = wdtHits && now - wdtLast < WDT_S * 1600 ? wdtHits + 1 : 1;
+  wdtLast = now;
+  if (wdtHits >= 6) abort();
+}
+
+uint32_t hungSeconds() {
+  return wdtHits && (uint32_t)(esp_timer_get_time() / 1000) - wdtLast < WDT_S * 1600 ? wdtHits * WDT_S : 0;
+}
+
+void watchdogBegin() { esp_task_wdt_init(WDT_S, false); }

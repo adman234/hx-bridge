@@ -184,6 +184,7 @@ String globalsJson() {
   String msg;
   static store::GlobalVal v[200];
   int nv = bridgeRun(c, 5000, st, msg) && st >= 0 ? globalCache(v, 200) : 0;
+  bool dead = false;  // no list and no single read either: the Stomp is not answering, so stop asking
   int n;
   const store::GlobalDef *defs = store::globalDefs(&n);
   JsonArray a = d["globals"].to<JsonArray>();
@@ -207,14 +208,14 @@ String globalsJson() {
     float val = 0;
     for (int k = 0; k < nv; k++)
       if (v[k].id == g.id) { have = true; val = v[k].value; break; }
-    if (!have) {
+    if (!have && !dead) {
       Cmd r;
       r.kind = C_GREAD;
       r.a = g.id;
       if (bridgeRun(r, 3000, st, msg) && st >= 0) {
         have = true;
         val = msg.substring(msg.lastIndexOf(' ') + 1).toFloat();
-      }
+      } else if (!nv) dead = true;
     }
     if (!have) continue;
     if (g.vtype == 2) o["value"] = val != 0;
@@ -336,10 +337,14 @@ void webBegin() {
 #if HX_DEV
   // Development build only (env xiao-dev): raw protocol access that bypasses the bridge's
   // checks and the undo log. The normal build leaves all of these out.
-  // Recovery testing: /api/debug?ch=editor&action=reopen|mute, ?action=recover
+  // Recovery testing: /api/debug?ch=editor&action=reopen|mute, ?action=recover, ?action=stall
   server.on("/api/debug", HTTP_GET, [](AsyncWebServerRequest *r) {
     String ch = r->hasParam("ch") ? r->getParam("ch")->value() : "";
     String act = r->hasParam("action") ? r->getParam("action")->value() : "";
+    if (act == "hang") {  // keep the web task busy: s=8 or s=30
+      delay(1000 * (r->hasParam("s") ? r->getParam("s")->value().toInt() : 8));
+      return r->send(200, "text/plain", "ok\n");
+    }
     Cmd c;
     if (act == "echoblob") {  // chunked-send test: write the edit buffer back unchanged
       c.kind = C_ECHOBLOB;
@@ -348,10 +353,10 @@ void webBegin() {
     }
     c.kind = C_DEBUG;
     c.a = ch == "cfg" ? 0 : ch == "editor" ? 1 : ch == "notify" ? 2 : -1;
-    c.b = act == "mute" ? 1 : act == "crash" ? 2 : act == "recover" ? 3 : 0;
-    if (act == "crash" || act == "recover") c.a = 0;
-    if (c.a < 0 || (act != "mute" && act != "reopen" && act != "crash" && act != "recover"))
-      return r->send(400, "text/plain", "ch=cfg|editor|notify&action=reopen|mute, or action=crash|recover\n");
+    c.b = act == "mute" ? 1 : act == "crash" ? 2 : act == "recover" ? 3 : act == "stall" ? 4 : 0;
+    if (act == "crash" || act == "recover" || act == "stall") c.a = 0;
+    if (c.a < 0 || (act != "mute" && act != "reopen" && act != "crash" && act != "recover" && act != "stall"))
+      return r->send(400, "text/plain", "ch=cfg|editor|notify&action=reopen|mute, or action=crash|recover|stall\n");
     bridgeCommand(c);
     r->send(200, "text/plain", "ok\n");
   });

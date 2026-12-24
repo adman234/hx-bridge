@@ -247,12 +247,12 @@ void keepalives() {
     }
 }
 
-void markAllDown() {
+void markAllDown(bool keepSessions) {
   for (Channel *c : ALL) {
     c->up = false;
     c->need = c->have = 0;
     c->ackBytes = 0;
-    c->openedAt = 0;
+    if (!keepSessions) c->openedAt = 0;
     c->staleTried = false;
     c->openFails = 0;
   }
@@ -294,17 +294,19 @@ void sendRaw(const uint8_t *d, size_t n, uint32_t ms) {
 
 // A session left open by an earlier run of the bridge (it restarted without closing, e.g. a
 // crash) makes the Stomp ignore new handshakes on that address. Its next seq is unknown, so try
-// a close with every seq until the Stomp echoes one.
-static bool closeStale(Channel &c) {
+// a close with every seq, from `first` on, until the Stomp echoes one. The other channels need
+// their keepalives meanwhile, or the Stomp drops them and they have to be reopened too.
+static bool closeStale(Channel &c, uint8_t first) {
   uint32_t t0 = millis();
   for (int s = 0; s < 256; s++) {
-    c.seq = s;
+    keepalives();
+    c.seq = (uint8_t)(first + s);
     c.gotClose = false;
     send(c, 0x02, nullptr, 0);
     uint32_t t1 = millis();
     while (!c.gotClose && millis() - t1 < 6) pump(1);
     if (c.gotClose) {
-      logf("%s: closed a stale session (seq %d, %lu ms)", c.name, s, millis() - t0);
+      logf("%s: closed a stale session (seq %u, %lu ms)", c.name, (unsigned)(uint8_t)(first + s), (unsigned long)(millis() - t0));
       return true;
     }
   }
@@ -314,6 +316,8 @@ static bool closeStale(Channel &c) {
 
 bool open(Channel &c) {
   // A session this boot already opened on this address: close it properly first.
+  // If that gets no echo, the Stomp missed the last few packets: its next seq is a bit lower.
+  uint8_t staleFrom = c.openedAt ? c.seq - 6 : 0;
   if (c.openedAt && usbh::ready()) sendClose(c);
   c.up = false;
   c.seq = 2;
@@ -330,11 +334,14 @@ bool open(Channel &c) {
     c.gotHandshake = false;
     send(c, 0x02, hs, sizeof hs, true);
     uint32_t t0 = millis();
-    while (!c.gotHandshake && millis() - t0 < 400) pump(10);
+    while (!c.gotHandshake && millis() - t0 < 400) {
+      pump(10);
+      keepalives();
+    }
     ok = c.gotHandshake;
     if (!ok && attempt == 0 && !c.staleTried) {
       c.staleTried = true;
-      closeStale(c);
+      closeStale(c, staleFrom);
       c.seq = 2;
       c.rx = 0;
       c.txCount = 0;
@@ -352,7 +359,10 @@ bool open(Channel &c) {
   openDone = false;
   send(c, 0x04, body, sizeof body);
   uint32_t t0 = millis();
-  while (!openDone && millis() - t0 < 1500) pump(10);
+  while (!openDone && millis() - t0 < 1500) {
+    pump(10);
+    keepalives();
+  }
   openingCh = nullptr;
   c.up = openDone;
   c.fails = 0;

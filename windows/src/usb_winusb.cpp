@@ -251,9 +251,12 @@ Event service() {
   if (claimed && gone) {
     closeDevice();
     if (recovering) {
+      recovering = false;
       logf("usb: reconnecting to the Stomp");
       lastTry = millis() - 700;  // give it a moment, then open again
-    } else logf("usb: device unplugged (or the pipe broke)");
+      return RESET;
+    }
+    logf("usb: device unplugged (or the pipe broke)");
     recovering = false;
     return DETACHED;
   }

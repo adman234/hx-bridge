@@ -55,7 +55,8 @@ using NotifyFn = void (*)(int event, mpack_node_t payload, mpack_node_t whole);
 void begin(NotifyFn onNotify);
 // Opens (or reopens) a channel: handshake, then the resource open. Returns true when up.
 bool open(Channel &c);
-void markAllDown();
+// keepSessions: the Stomp still has our sessions (after usbh::RESET); open() then closes them first.
+void markAllDown(bool keepSessions = false);
 // Closes a channel (or all) the way HX Edit does on exit. Do this before any planned restart:
 // the Stomp keeps sessions that were never closed, and then may ignore the next handshake.
 void close(Channel &c);

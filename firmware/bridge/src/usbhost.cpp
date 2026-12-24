@@ -204,7 +204,7 @@ Event service() {
       logf("usb: reconnecting to the Stomp");
       reopenTries = 10;
       newDevAddr = a;  // still plugged in: the next call opens it again, which resets both endpoints
-      return DETACHED;
+      return RESET;
     }
   }
   if (devGone) {
