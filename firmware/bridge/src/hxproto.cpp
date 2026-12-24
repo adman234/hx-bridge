@@ -162,6 +162,11 @@ static void onPacket(const usbh::Pkt &p) {
     else c.gotClose = true;
     return;
   }
+  {  // the device's count of bytes it got (never goes backwards)
+    uint32_t got;
+    memcpy(&got, p.data + 12, 4);
+    if (got - c.devGot < 0x80000000u) c.devGot = got;
+  }
   if (cmd & 0x08) {
     c.acksIn++;
     memcpy(&c.lastAckArg, p.data + 12, 4);
@@ -294,6 +299,7 @@ bool open(Channel &c) {
   c.seq = 2;
   c.rx = 0;
   c.txCount = 0;
+  c.devGot = 0x200;
   c.need = c.have = 0;
   c.fails = 0;
   c.mute = false;
@@ -311,6 +317,7 @@ bool open(Channel &c) {
       c.seq = 2;
       c.rx = 0;
       c.txCount = 0;
+      c.devGot = 0x200;
     }
   }
   if (!ok) {
@@ -341,6 +348,12 @@ bool open(Channel &c) {
 // packet with the 0x08 bit) for the previous one. A packet that crosses a boundary gets no ack,
 // and the Stomp then NAKs everything until it is power-cycled (a USB replug is not enough).
 // Tested up to 8 KB (2026-12-11).
+// At high speed (a PC) HX Edit does it differently: every packet from the Stomp carries 0x200 +
+// the bytes it has taken since the channel opened, often only part of what was sent (8 bytes of a window, say), and HX
+// Edit keeps at most 512 bytes unacked, sending up to 496 per packet into whatever room is left.
+// Waiting for "an ack" after each 512 bytes instead overfilled the Stomp twice and wedged it
+// until a power cycle (2026-12-24, captures 20261211-065307-preset-manage and -055921). With
+// tune.credit the bridge follows HX Edit's rule.
 static uint8_t txBuf[12288];
 Tune tune;
 
@@ -381,9 +394,30 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   const size_t total = 8 + n;
   size_t pos = 0, win = 0, packets = 0;
   uint32_t a0 = c.acksIn, tSend = millis();
+  if (tune.credit && c.txCount - (c.devGot - 0x200) > tune.window)  // counts that disagree: sends nothing
+    logf("%s: op %d: %d bytes unacked before sending (device has %u, sent %u)", c.name, op, (int)(c.txCount - (c.devGot - 0x200)), (unsigned)(c.devGot - 0x200), (unsigned)c.txCount);
   while (pos < total && c.up) {
     size_t k = total - pos < tune.piece ? total - pos : tune.piece;
-    if (tune.window && tune.align && k > tune.window - win) k = tune.window - win;
+    if (tune.credit) {
+      uint32_t t = millis();
+      size_t room = 0;
+      for (;;) {
+        uint32_t unacked = c.txCount - (c.devGot - 0x200);
+        room = unacked < tune.window ? tune.window - unacked : 0;
+        if (room || millis() - t >= tune.ackWait || !c.up || !usbh::ready()) break;
+        pump(2);
+      }
+      if (!room) {  // stop rather than overfill the Stomp's buffer
+        logf("%s: op %d: no room after %u of %u bytes (%u packets; device has %u, sent %u); giving up", c.name, op, (unsigned)pos, (unsigned)total, (unsigned)packets, (unsigned)(c.devGot - 0x200), (unsigned)c.txCount);
+        pendingCh = nullptr;
+        c.fails++;
+        return -1;
+      }
+      if (k > room) k = room;
+    } else if (tune.window && tune.align && k > tune.window - win) k = tune.window - win;
+    // A full-size USB packet does not end a transfer, so a request never ends on one: the Stomp
+    // would wait for the rest. One byte less makes the last packet short.
+    if (tune.fullData && k == tune.fullData && pos + k == total) k--;
     send(c, 0x04, body + pos, k);
     pos += k;
     win += k;
@@ -392,7 +426,7 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
       uint32_t g = millis();
       while (millis() - g < tune.gapMs) pump(1);
     }
-    if (pos < total && (tune.ackEach || (tune.window && win >= tune.window))) {
+    if (!tune.credit && pos < total && (tune.ackEach || (tune.window && win >= tune.window))) {
       uint32_t t = millis();
       while (c.acksIn == a0 && millis() - t < tune.ackWait && c.up && usbh::ready()) pump(2);
       if (c.acksIn == a0) {  // stop rather than overfill the Stomp's buffer
@@ -401,7 +435,7 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
         c.fails++;
         return -1;
       }
-      if (tune.verbose) logf("%s: ack at %u/%u: device has %u, sent %u", c.name, (unsigned)pos, (unsigned)total, (unsigned)(c.lastAckArg - 0x1000), (unsigned)c.txCount);
+      if (tune.verbose) logf("%s: ack at %u/%u: device has %u, sent %u", c.name, (unsigned)pos, (unsigned)total, (unsigned)(c.devGot - 0x200), (unsigned)c.txCount);
       a0 = c.acksIn;
       win = tune.window && win >= tune.window ? win - tune.window : 0;
     }
@@ -409,9 +443,9 @@ int request(Channel &c, uint8_t op, const ArgsFn &args, uint32_t timeoutMs) {
   if (tune.verbose && packets > 1) {  // the ack for the last part, if one comes
     uint32_t t = millis();
     while (c.acksIn == a0 && millis() - t < 300) pump(2);
-    logf("%s: end: device has %u, sent %u%s", c.name, (unsigned)(c.lastAckArg - 0x1000), (unsigned)c.txCount, c.acksIn == a0 ? " (no final ack)" : "");
+    logf("%s: end: device has %u, sent %u%s", c.name, (unsigned)(c.devGot - 0x200), (unsigned)c.txCount, c.acksIn == a0 ? " (no final ack)" : "");
   }
-  if (packets > 1) logf("%s: op %d sent: %u B in %u packets, %u ms", c.name, op, (unsigned)total, (unsigned)packets, (unsigned)(millis() - tSend));
+  if (packets > 1) logf("%s: op %d sent: %u B in %u packets, %u ms (device has %u, sent %u)", c.name, op, (unsigned)total, (unsigned)packets, (unsigned)(millis() - tSend), (unsigned)(c.devGot - 0x200), (unsigned)c.txCount);
   uint32_t acks0 = c.emptyAcks;
   uint32_t t0 = millis(), lastPoll = millis();
   while (!replyDone && millis() - t0 < timeoutMs && c.up && usbh::ready()) {

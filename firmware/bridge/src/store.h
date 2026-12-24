@@ -9,7 +9,11 @@
 
 namespace store {
 
-static const int UNDO_KEEP = 40;
+// The ESP32 keeps 40 entries in its flash; the Windows build keeps more (HX_UNDO_KEEP).
+#ifndef HX_UNDO_KEEP
+#define HX_UNDO_KEEP 40
+#endif
+static const int UNDO_KEEP = HX_UNDO_KEEP;
 static const size_t MAX_BLOB = 12000;
 
 enum UndoKind : uint8_t { U_PRESET = 1, U_GLOBAL = 2, U_IR = 3 };

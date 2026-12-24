@@ -240,4 +240,8 @@ void stats(uint32_t &in, uint32_t &drop) {
   drop = dropped;
 }
 
+uint16_t maxPacket() { return 64; }
+bool releaseRequested() { return false; }
+void release() {}
+
 }  // namespace usbh

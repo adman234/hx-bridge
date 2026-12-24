@@ -33,7 +33,8 @@ struct Channel {
   size_t need = 0, have = 0;
   bool gotHandshake = false, gotClose = false;
   uint32_t acksIn = 0;
-  uint32_t txCount = 0, lastAckArg = 0;  // data bytes sent; the device's arg (0x1000 + bytes it got)  // packets with the ack bit (0x08) set: 0x08, 0x0C, 0x18
+  uint32_t devGot = 0x200;  // the device's count, in the arg of every packet it sends: 0x200 + data bytes it got since open
+  uint32_t txCount = 0, lastAckArg = 0;  // data bytes sent; the arg of the last ack  // packets with the ack bit (0x08) set: 0x08, 0x0C, 0x18
   bool staleTried = false;  // the 256-seq stale close runs once per connection
   uint32_t openFails = 0;
   uint32_t msgCount = 0, lastRx = 0, lastKeepalive = 0;
@@ -71,6 +72,8 @@ void keepalives();
 // full-speed rules are being worked out). piece = body bytes per packet (packet = piece + 16).
 struct Tune {
   uint16_t piece = 44, window = 512, ackWait = 1000, gapMs = 0, maxReq = 12000;
+  uint16_t fullData = 0;  // data bytes that fill a max-size USB packet (high speed); 0 = none
+  bool credit = false;    // high speed: keep at most one window unacked, from the Stomp's byte count
   bool align = true, ackEach = false, verbose = false;
 };
 extern Tune tune;
