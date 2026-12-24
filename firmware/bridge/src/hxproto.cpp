@@ -106,7 +106,20 @@ static void send(Channel &c, uint8_t cmd, const uint8_t *body, size_t n, bool ha
   if (n) memcpy(pkt + 16, body, n);
   if (!usbh::send(pkt, (total + 3) & ~3u)) c.fails++;
   else if (cmd & 0x04) c.txCount += n;
+  c.lastTx = millis();
+  if (cmd & 0x08) c.ackBytes = 0;
   if (!handshake) c.seq++;
+}
+
+// Acks go out the way HX Edit sends them (measured in the captures: about 8 ms after the packet,
+// one ack for all that arrived meanwhile), not at once: an ack within microseconds of every packet
+// was the main difference from HX Edit when the Stomp's USB side froze (2026-12-24). The host's arg
+// allows the Stomp 4096 bytes ahead, so half of that at the latest.
+static const uint32_t ACK_MS = 6, ACK_BYTES = 2048;
+
+static void flushAcks() {
+  for (Channel *c : ALL)
+    if (c->ackBytes && (c->ackBytes >= ACK_BYTES || millis() - c->ackSince >= ACK_MS)) send(*c, 0x08, nullptr, 0);
 }
 
 static void onMessage(Channel &c) {
@@ -158,14 +171,19 @@ static void onPacket(const usbh::Pkt &p) {
   uint8_t cmd = p.data[11];
   uint16_t L = p.data[0] | p.data[1] << 8;
   if (cmd == 0x02) {  // magic 0028: handshake reply; 0018: close acknowledged
-    if (p.data[3] == 0x28) c.gotHandshake = true;
-    else c.gotClose = true;
+    if (p.data[3] == 0x28) {
+      c.gotHandshake = true;  // a new session: whatever came before it belongs to the old one
+      c.rx = c.ackBytes = 0;
+      c.need = c.have = 0;
+      c.devGot = 0x200;
+    } else c.gotClose = true;
     return;
   }
-  {  // the device's count of bytes it got (never goes backwards)
+  {  // The device's count of bytes it got. It never goes backwards, and never past what was sent: a
+     // packet left over from an earlier session on this address carries that session's count.
     uint32_t got;
     memcpy(&got, p.data + 12, 4);
-    if (got - c.devGot < 0x80000000u) c.devGot = got;
+    if (got - c.devGot < 0x80000000u && got - 0x200 <= c.txCount) c.devGot = got;
   }
   if (cmd & 0x08) {
     c.acksIn++;
@@ -183,11 +201,10 @@ static void onPacket(const usbh::Pkt &p) {
   }
   size_t end = min<size_t>(L + 8, p.len);
   c.rx += L - 8;
+  if (!c.ackBytes) c.ackSince = millis();
+  c.ackBytes += L - 8;
   if (c.need == 0) {  // first packet of a message: inner header with the total length
-    if (end < 24) {
-      send(c, 0x08, nullptr, 0);
-      return;
-    }
+    if (end < 24) return;
     c.need = p.data[20] | p.data[21] << 8 | p.data[22] << 16 | (uint32_t)p.data[23] << 24;
     c.have = 0;
     size_t take = min(end - 24, c.need);
@@ -198,7 +215,6 @@ static void onPacket(const usbh::Pkt &p) {
     if (c.have + take <= c.cap) memcpy(c.msg + c.have, p.data + 16, take);
     c.have += take;
   }
-  send(c, 0x08, nullptr, 0);  // ack every data packet
   if (c.have >= c.need) {
     if (c.need <= c.cap) onMessage(c);
     else logf("%s <- %u B message, too big to keep", c.name, (unsigned)c.need);
@@ -212,27 +228,31 @@ void pump(uint32_t ms) {
   do {
     if (usbh::recv(p, 5)) {
       onPacket(p);
-      while (usbh::recv(p, 0)) onPacket(p);
+      while (usbh::recv(p, 0)) {
+        onPacket(p);
+        flushAcks();
+      }
     }
+    flushAcks();
   } while (millis() - start < ms);
 }
 
 void keepalives() {
   uint32_t now = millis();
   for (Channel *c : ALL)
-    if (c->up && !c->mute && now - c->lastKeepalive >= 1000) {
-      if (now - c->lastKeepalive > 1600 && c->lastKeepalive > c->openedAt)
-        logf("%s: keepalive %lu ms late (seq %u, rx %lu)", c->name, (unsigned long)(now - c->lastKeepalive - 1000), c->seq, (unsigned long)c->rx);
-      c->lastKeepalive = now;
+    if (c->up && !c->mute && now - c->lastTx >= 1000) {
+      if (now - c->lastTx > 1600 && c->lastTx > c->openedAt)
+        logf("%s: keepalive %lu ms late (seq %u, rx %lu)", c->name, (unsigned long)(now - c->lastTx - 1000), c->seq, (unsigned long)c->rx);
       send(*c, 0x10, nullptr, 0);
     }
 }
 
-void markAllDown() {
+void markAllDown(bool keepSessions) {
   for (Channel *c : ALL) {
     c->up = false;
     c->need = c->have = 0;
-    c->openedAt = 0;
+    c->ackBytes = 0;
+    if (!keepSessions) c->openedAt = 0;
     c->staleTried = false;
     c->openFails = 0;
   }
@@ -274,17 +294,19 @@ void sendRaw(const uint8_t *d, size_t n, uint32_t ms) {
 
 // A session left open by an earlier run of the bridge (it restarted without closing, e.g. a
 // crash) makes the Stomp ignore new handshakes on that address. Its next seq is unknown, so try
-// a close with every seq until the Stomp echoes one.
-static bool closeStale(Channel &c) {
+// a close with every seq, from `first` on, until the Stomp echoes one. The other channels need
+// their keepalives meanwhile, or the Stomp drops them and they have to be reopened too.
+static bool closeStale(Channel &c, uint8_t first) {
   uint32_t t0 = millis();
   for (int s = 0; s < 256; s++) {
-    c.seq = s;
+    keepalives();
+    c.seq = (uint8_t)(first + s);
     c.gotClose = false;
     send(c, 0x02, nullptr, 0);
     uint32_t t1 = millis();
     while (!c.gotClose && millis() - t1 < 6) pump(1);
     if (c.gotClose) {
-      logf("%s: closed a stale session (seq %d, %lu ms)", c.name, s, millis() - t0);
+      logf("%s: closed a stale session (seq %u, %lu ms)", c.name, (unsigned)(uint8_t)(first + s), (unsigned long)(millis() - t0));
       return true;
     }
   }
@@ -294,6 +316,8 @@ static bool closeStale(Channel &c) {
 
 bool open(Channel &c) {
   // A session this boot already opened on this address: close it properly first.
+  // If that gets no echo, the Stomp missed the last few packets: its next seq is a bit lower.
+  uint8_t staleFrom = c.openedAt ? c.seq - 6 : 0;
   if (c.openedAt && usbh::ready()) sendClose(c);
   c.up = false;
   c.seq = 2;
@@ -301,6 +325,7 @@ bool open(Channel &c) {
   c.txCount = 0;
   c.devGot = 0x200;
   c.need = c.have = 0;
+  c.ackBytes = 0;
   c.fails = 0;
   c.mute = false;
   static const uint8_t hs[4] = {0x00, 0x10, 0x00, 0x00};
@@ -309,11 +334,14 @@ bool open(Channel &c) {
     c.gotHandshake = false;
     send(c, 0x02, hs, sizeof hs, true);
     uint32_t t0 = millis();
-    while (!c.gotHandshake && millis() - t0 < 400) pump(10);
+    while (!c.gotHandshake && millis() - t0 < 400) {
+      pump(10);
+      keepalives();
+    }
     ok = c.gotHandshake;
     if (!ok && attempt == 0 && !c.staleTried) {
       c.staleTried = true;
-      closeStale(c);
+      closeStale(c, staleFrom);
       c.seq = 2;
       c.rx = 0;
       c.txCount = 0;
@@ -331,11 +359,14 @@ bool open(Channel &c) {
   openDone = false;
   send(c, 0x04, body, sizeof body);
   uint32_t t0 = millis();
-  while (!openDone && millis() - t0 < 1500) pump(10);
+  while (!openDone && millis() - t0 < 1500) {
+    pump(10);
+    keepalives();
+  }
   openingCh = nullptr;
   c.up = openDone;
   c.fails = 0;
-  c.lastRx = c.openedAt = c.lastKeepalive = millis();
+  c.lastRx = c.openedAt = millis();
   logf("%s channel %04X<->%04X (resource %d): %s", c.name, c.host, c.dev, c.res, c.up ? "open" : "NO REPLY");
   return c.up;
 }

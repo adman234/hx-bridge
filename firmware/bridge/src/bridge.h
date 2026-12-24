@@ -78,3 +78,6 @@ void bridgeBegin();
 bool bridgeCommand(const Cmd &c);
 // Closes every channel before a planned restart; returns when done or after timeoutMs.
 void bridgeShutdown(uint32_t timeoutMs);
+// ESP32: how long the task watchdog has been waiting for a hung task, 0 = all fine (see esp32.cpp).
+uint32_t hungSeconds();
+void watchdogBegin();

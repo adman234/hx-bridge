@@ -51,12 +51,17 @@ void setup() {
   logInit();
   logf("HX bridge %s %s", __DATE__, __TIME__);
   logf("reset reason %d; last breadcrumb: %s", (int)esp_reset_reason(), crumbText());
+  watchdogBegin();
 
   cfg = net::load();
   WiFi.setHostname(cfg.host.c_str());
   WiFi.setSleep(false);  // lower latency for knob drags
   if (cfg.ssid.length()) {
     WiFi.mode(WIFI_STA);
+    // By default it joins the first access point it hears; with several, take the strongest. A bad
+    // pick lasted until the next restart: pings over 100 ms and a web page that hardly answered.
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+    WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
     WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
     logf("joining home Wi-Fi \"%s\"", cfg.ssid.c_str());
     staLostAt = millis();
@@ -79,7 +84,8 @@ void loop() {
     wasUp = up;
     if (up) {
       staUpAt = now;
-      logf("home Wi-Fi connected: http://%s.local/  (%s)", cfg.host.c_str(), WiFi.localIP().toString().c_str());
+      logf("home Wi-Fi connected: http://%s.local/  (%s), access point %s, channel %d, %d dBm", cfg.host.c_str(), WiFi.localIP().toString().c_str(),
+           WiFi.BSSIDstr().c_str(), (int)WiFi.channel(), (int)WiFi.RSSI());
     } else {
       staLostAt = now;
       logf("home Wi-Fi disconnected");

@@ -11,7 +11,8 @@
 // Every host packet's arg is 0x1000 + payload bytes received from the device on that channel.
 // cmd 02 open, 04 data, 08 ack, 0C data+ack, 10 keepalive. Data bodies start with an 8-byte
 // inner header (01 00 <res> 00 <len u32>, 00 00 ... for replies); long messages continue in
-// further packets (payload from byte 16) and every device data packet is acked with a cmd 08.
+// further packets (payload from byte 16) and every device data packet is acked with a cmd 08
+// (a few ms later, and several packets with one ack if they come together, as HX Edit does).
 //
 // Everything here runs on the protocol task only.
 #include <Arduino.h>
@@ -37,7 +38,8 @@ struct Channel {
   uint32_t txCount = 0, lastAckArg = 0;  // data bytes sent; the arg of the last ack  // packets with the ack bit (0x08) set: 0x08, 0x0C, 0x18
   bool staleTried = false;  // the 256-seq stale close runs once per connection
   uint32_t openFails = 0;
-  uint32_t msgCount = 0, lastRx = 0, lastKeepalive = 0;
+  uint32_t msgCount = 0, lastRx = 0, lastTx = 0;
+  uint32_t ackBytes = 0, ackSince = 0;  // data received and not acked yet, and since when
   uint32_t keepalivesIn = 0, emptyAcks = 0;
   int fails = 0;
   bool mute = false;  // debug: stop sending keepalives (the Stomp then drops the channel)
@@ -53,7 +55,8 @@ using NotifyFn = void (*)(int event, mpack_node_t payload, mpack_node_t whole);
 void begin(NotifyFn onNotify);
 // Opens (or reopens) a channel: handshake, then the resource open. Returns true when up.
 bool open(Channel &c);
-void markAllDown();
+// keepSessions: the Stomp still has our sessions (after usbh::RESET); open() then closes them first.
+void markAllDown(bool keepSessions = false);
 // Closes a channel (or all) the way HX Edit does on exit. Do this before any planned restart:
 // the Stomp keeps sessions that were never closed, and then may ignore the next handshake.
 void close(Channel &c);
@@ -62,7 +65,7 @@ void closeAll();
 void sendRaw(const uint8_t *d, size_t n, uint32_t ms);
 // Handles incoming packets for up to ms (acks, reassembly, notifications, replies).
 void pump(uint32_t ms);
-// Sends a keepalive on every open channel about once a second.
+// Sends a keepalive on every open channel that has sent nothing for a second.
 void keepalives();
 // Sends {102: tx, 100: op, 101: args} and waits for the reply with the same tx.
 // Returns the reply's status (103; 0 = done, 1 = async) or a negative error:
