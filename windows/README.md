@@ -88,4 +88,4 @@ The result is `build\windows\Release\hx-bridge.exe` (static C runtime). CMake fe
 | `src/main_win.cpp` | Startup, the tray icon and menu |
 | `embed_page.cmake` | Turns `index_html.h` into a byte array at build time (MSVC refuses string literals that long) |
 
-The PC talks to the Stomp at high speed (512-byte packets) instead of the XIAO's full speed (64). The bridge sizes its packets from that: 492 data bytes per host packet instead of 44, in the same 512-byte windows (`docs/protocol-notes.md`).
+The PC talks to the Stomp at high speed (512-byte packets) instead of the XIAO's full speed (64), and long messages then go out the way HX Edit sends them: up to 496 data bytes per packet, never more than 512 bytes beyond what the Stomp has confirmed (`docs/protocol-notes.md`, "Long messages at high speed").

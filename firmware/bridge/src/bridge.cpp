@@ -1363,9 +1363,13 @@ static void task(void *) {
     }
     usbh::Event e = usbh::service();
     if (e == usbh::ATTACHED) {
-      // Host packets must stay short packets: 44 data bytes at full speed (60-byte packets), 492
-      // at high speed (508). Either way 512-byte windows split as 44 x 11 + 28 or 492 + 20.
-      hx::tune.piece = usbh::maxPacket() - 20;
+      // Full speed: host packets must stay short, 44 data bytes (60-byte packets), windows of
+      // 44 x 11 + 28. High speed: HX Edit's way, up to 496 per packet (a full 512-byte packet)
+      // and at most 512 bytes unacked, see hxproto.cpp.
+      bool hs = usbh::maxPacket() > 64;
+      hx::tune.piece = hs ? usbh::maxPacket() - 16 : 44;
+      hx::tune.fullData = hs ? hx::tune.piece : 0;
+      hx::tune.credit = hs;
       hx::markAllDown();
       lastAnyUp = millis();
       delay(300);
