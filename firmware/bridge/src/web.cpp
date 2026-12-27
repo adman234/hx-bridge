@@ -237,7 +237,11 @@ String globalsJson() {
       else if (v[i].vtype == 0) o["value"] = (long)v[i].value;
       else o["value"] = v[i].value;
     }
+#ifdef HX_WINDOWS
+    if (!models::globalName(0)) d["note"] = "install HX Edit on this PC for the setting names";
+#else
     if (!models::globalName(0)) d["note"] = "upload models.tsv (tools/make_catalog.py --upload) for the setting names";
+#endif
   }
   return serialize(d);
 }

@@ -1,8 +1,8 @@
 # hx-bridge
 
-A USB-host bridge for the Line 6 HX Stomp XL. A Seeed XIAO ESP32-S3 plugs into the Stomp's USB port and serves a phone web page that follows the Stomp live: presets, snapshots, the signal chain with block on/off, and parameter knobs. An MCP endpoint, so an AI agent can edit presets, comes next.
+A USB-host bridge for the Line 6 HX Stomp XL. A Seeed XIAO ESP32-S3 plugs into the Stomp's USB port and serves a phone web page that follows the Stomp live: presets, snapshots, the signal chain with block on/off, and parameter knobs. An MCP endpoint lets Claude and other AI agents read and edit presets.
 
-There is also an [Android app](android/README.md) around the same page, and a [Windows version](windows/README.md): `hx-bridge.exe` runs the same bridge with the Stomp plugged into the PC, with the same page and MCP endpoint and a tray icon.
+There is also an [Android app](android/README.md) around the same page, and a [Windows version](windows/README.md): `hx-bridge.exe` runs the same bridge with the Stomp plugged into the PC, and its window adds it to Claude Code with one button.
 
 It talks HX Edit's own USB protocol, mapped from captures on top of what [OpenHX](https://github.com/allansomensi/openhx) documents. It works at the ESP32-S3's full speed (12 Mbit/s).
 

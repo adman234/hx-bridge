@@ -6,10 +6,10 @@
 #
 # The result is one portable exe (static C runtime): build/windows/Release/hx-bridge.exe
 cmake_minimum_required(VERSION 3.24)
-project(hx-bridge LANGUAGES C CXX)
+project(hx-bridge LANGUAGES C CXX RC)
 
 if(NOT WIN32)
-  message(FATAL_ERROR "HX Bridge for Windows builds on Windows only (WinUSB, tray icon).")
+  message(FATAL_ERROR "HX Bridge for Windows builds on Windows only (WinUSB).")
 endif()
 
 set(HX_VERSION "dev" CACHE STRING "Version shown in the log and the page")
@@ -60,6 +60,15 @@ add_library(mpack STATIC
 target_include_directories(mpack PUBLIC ${mpack_SOURCE_DIR}/src)
 target_compile_definitions(mpack PUBLIC MPACK_HAS_CONFIG=0 MPACK_EXTENSIONS=0)
 
+# Icon and version for Explorer. The numeric version needs four numbers; dev builds get 0.0.0.0.
+string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" _ "${HX_VERSION}")
+if(CMAKE_MATCH_COUNT EQUAL 3)
+  set(HX_VERSION_NUM "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0")
+else()
+  set(HX_VERSION_NUM "0,0,0,0")
+endif()
+configure_file(hx-bridge.rc.in ${GEN}/hx-bridge.rc @ONLY)
+
 add_executable(hx-bridge WIN32
   # shared with the ESP32 firmware
   ${FW}/bridge.cpp
@@ -70,14 +79,20 @@ add_executable(hx-bridge WIN32
   ${FW}/store.cpp
   ${FW}/web.cpp
   # Windows
+  src/claude_setup.cpp
   src/crumb_win.cpp
   src/fs_win.cpp
+  src/hxedit_import.cpp
+  src/instance.cpp
   src/main_win.cpp
   src/platform_win.cpp
   src/rtos_win.cpp
+  src/stdio.cpp
+  src/update.cpp
   src/usb_winusb.cpp
   src/webserver.cpp
   hx-bridge.manifest
+  ${GEN}/hx-bridge.rc
   ${GEN}/index_html_win.h)
 target_include_directories(hx-bridge PRIVATE compat src ${FW} ${GEN} ${arduinojson_SOURCE_DIR}/src)
 target_compile_definitions(hx-bridge PRIVATE
@@ -90,5 +105,5 @@ target_compile_definitions(hx-bridge PRIVATE
   ARDUINOJSON_ENABLE_ARDUINO_PRINT=0
   ARDUINOJSON_ENABLE_PROGMEM=0
   NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
-target_compile_options(hx-bridge PRIVATE /utf-8 /W3 /wd4244 /wd4267 /wd4305)
-target_link_libraries(hx-bridge PRIVATE civetweb mpack setupapi winusb ws2_32 iphlpapi bcrypt shell32 ole32 user32 gdi32 advapi32)
+target_compile_options(hx-bridge PRIVATE /utf-8 /MP /W3 /wd4244 /wd4267 /wd4305)
+target_link_libraries(hx-bridge PRIVATE civetweb mpack setupapi winusb winhttp ws2_32 iphlpapi bcrypt shell32 shlwapi ole32 oleaut32 uuid comctl32 user32 gdi32 advapi32)

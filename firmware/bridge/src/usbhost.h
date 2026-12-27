@@ -33,7 +33,7 @@ uint16_t maxPacket();
 // resets both endpoints. service() reports RESET, then ATTACHED. send() does this by itself when
 // a transfer times out. It brings a frozen Stomp back without a power cycle.
 void recover(const char *why);
-// Windows: the page or tray asked to hand the Stomp to HX Edit (WinUSB allows one owner). The
+// Windows: the page asked to hand the Stomp to HX Edit (WinUSB allows one owner). The
 // bridge task closes the channels, then calls release(); service() reports DETACHED and the
 // Stomp is left alone until it is taken back. Always false on the ESP32.
 bool releaseRequested();

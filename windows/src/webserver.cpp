@@ -323,6 +323,11 @@ static void wsWrite(mg_connection *mc, const String &msg) {
 
 void AsyncWebSocketClient::text(const String &msg) { wsWrite((mg_connection *)conn_, msg); }
 
+bool webPagesOpen() {
+  std::lock_guard<std::mutex> l(wsMux);
+  return !wsClients.empty();
+}
+
 size_t AsyncWebSocket::count() const {
   std::lock_guard<std::mutex> l(wsMux);
   return wsClients.size();

@@ -412,6 +412,7 @@ void tGetPreset(Ctx &x) {
 }
 
 void tListPresets(Ctx &x) {
+  if (!live(x)) return;  // an empty list would look like a Stomp without presets
   String q = x.args["query"] | "";
   q.toLowerCase();
   JsonDocument d;
