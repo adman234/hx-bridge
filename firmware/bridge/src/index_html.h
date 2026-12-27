@@ -224,7 +224,7 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 <section data-t="Firmware" data-d="Update over Wi-Fi, device log" data-p="esp32"><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin" aria-label="Firmware file"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
 <section data-t="This PC" data-d="USB, HX Edit, LAN access" data-p="win"><p id="pcInfo"></p><button class="btn sec" id="pcRel"></button>
 <div class="mrow"><span>Hand the Stomp to HX Edit when it starts</span><button class="sw" id="pcAuto" aria-label="Hand the Stomp to HX Edit when it starts"></button></div>
-<div class="mrow"><span>Keep running and start with Windows</span><button class="sw" id="pcStart" aria-label="Keep running and start with Windows"></button></div>
+<div class="mrow"><span>Start on PC startup</span><button class="sw" id="pcStart" aria-label="Start on PC startup"></button></div>
 <div class="mrow"><span>LAN access (phone, other computers)</span><button class="sw" id="pcLan" aria-label="LAN access"></button></div>
 <p>With LAN access on, other devices need the link below once (it carries a token; MCP clients send it as Authorization: Bearer). Windows may ask whether to let HX Bridge through the firewall: allow it on private networks.</p>
 <div id="pcLanBox" hidden><label>Link for other devices<span class="cp"><input type="text" id="pcLanUrl" readonly aria-label="LAN link"><button class="btn sec" data-copy="pcLanUrl">Copy</button></span></label><button class="btn sec" id="pcNewTok">Make a new link</button></div>

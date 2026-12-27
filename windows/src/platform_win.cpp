@@ -276,7 +276,7 @@ bool setAutostart(bool on, std::string &message) {
   }
   std::wstring exe = claude::install(message);  // Windows starts the installed copy, not the download
   if (exe.empty()) return false;
-  std::wstring cmd = L"\"" + exe + L"\" --background" + inst::selectArgs;
+  std::wstring cmd = L"\"" + exe + L"\" --tray" + inst::selectArgs;
   return !RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, REG_SZ, cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
 }
 
@@ -332,14 +332,14 @@ void platformRoutes(AsyncWebServer &server) {
     wsBroadcast(statusJson());
   });
   // POST /api/pc: lan=0|1 (LAN access; the server restarts on the new address), newtoken=1,
-  // autostart=0|1 (keep running, start with Windows), autorel=0|1 (hand the Stomp to HX Edit when it starts).
+  // autostart=0|1 (start on PC startup), autorel=0|1 (hand the Stomp to HX Edit when it starts).
   server.on("/api/pc", HTTP_POST, [](AsyncWebServerRequest *r) {
     bool v;
     String msg;
     if (postFlag(r, "autostart", v)) {
       std::string why;
       if (!win::setAutostart(v, why)) return r->send(500, "text/plain", String(why) + "\n");
-      msg += v ? "Keeps running and starts with Windows.\n" : "Runs only while something uses it.\n";
+      msg += v ? "Starts on PC startup.\n" : "Doesn't start on PC startup.\n";
     }
     if (postFlag(r, "autorel", v)) {
       win::setAutoRelease(v);

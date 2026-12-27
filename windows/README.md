@@ -1,22 +1,28 @@
 # HX Bridge for Windows
 
-Lets Claude read and change an HX Stomp XL that is plugged into this PC. `hx-bridge.exe` is one file with a small setup window; it runs the same code as the firmware (`firmware/bridge/src`), so it also has the same page, the same MCP tools and the same safety rules: stored writes name the preset they expect, and every preset, IR and global setting change goes into the undo log first.
+Lets Claude read and change an HX Stomp XL that is plugged into this PC. `hx-bridge.exe` is one file with a small window and a tray icon; it runs the same code as the firmware (`firmware/bridge/src`), so it also has the same page, the same MCP tools and the same safety rules: stored writes name the preset they expect, and every preset, IR and global setting change goes into the undo log first.
 
 ## Set up
 
 1. Install [HX Edit](https://line6.com/software/). It brings the USB driver and the model names; nothing is replaced (no Zadig), so audio and HX Edit keep working.
 2. Download `hx-bridge-<version>.exe` from the [releases](https://github.com/adman234/hx-bridge/releases) (tags `win-v*`), plug the Stomp in and open the exe. It isn't code-signed, so Windows SmartScreen may warn: More info, Run anyway.
-3. Press **Add to Claude**, close the window, start a new Claude Code session and ask about your Stomp.
+3. Press **Add to Claude**, start a new Claude Code session and ask about your Stomp.
 
 The window shows what is missing: the Stomp, HX Edit, or the entry in Claude Code.
 
-**Add to Claude** copies the exe to `%LOCALAPPDATA%\Programs\HX Bridge` (so the download can go) and runs `claude mcp add` for your user. The entry is called `hx-bridge`, or `hx-bridge-pc` if that name is taken, for example by a XIAO. **To update**, open the newer exe and press **Update**. **To uninstall**, press **Remove**, turn off "Keep running" and delete that folder and `%APPDATA%\hx-bridge`.
+**Add to Claude** copies the exe to `%LOCALAPPDATA%\Programs\HX Bridge` (so the download can go) and runs `claude mcp add` for your user. The entry is called `hx-bridge`, or `hx-bridge-pc` if that name is taken, for example by a XIAO. **To update**, open the newer exe and press **Update**. **To uninstall**, press **Remove**, untick **Start on PC startup**, quit from the tray icon and delete that folder and `%APPDATA%\hx-bridge`.
 
 ## When it runs
 
-Claude starts `hx-bridge.exe --stdio` for each session. That process passes messages to one bridge in the background, which holds the Stomp, so several sessions can share it. The bridge quits about 20 seconds after the last session, the window and the page are closed.
+Claude starts `hx-bridge.exe --stdio` for each session. That process passes messages to one bridge in the background, which holds the Stomp, so several sessions can share it. A bridge that Claude started quits about 20 seconds after the last session and page are closed. One that you opened stays in the tray.
 
-Tick **Keep running and start with Windows** to use the page or a phone without Claude.
+The tray icon's colour shows the Stomp: green connected, amber busy or connecting, red not found. Click it for the window, right-click it to open the page, release the Stomp or quit.
+
+| Option | Default | What it does |
+|---|---|---|
+| Minimize to tray | on | Minimizing or closing the window keeps HX Bridge in the tray. Off: closing the window quits, once no Claude session uses it. |
+| Check for updates | on | Asks GitHub once a day whether there is a newer release and tells you. It sends nothing about you or the Stomp, and never downloads or installs by itself. **Check now** works either way. |
+| Start on PC startup | off | Starts in the tray when you sign in: for the page or a phone without Claude. |
 
 ## HX Edit and the bridge
 
@@ -28,7 +34,7 @@ Windows lets one program at a time use the Stomp's editor interface. So:
 
 ## Claude over HTTP
 
-The bridge also serves MCP at `http://127.0.0.1:8099/mcp` for clients that can't start a program. Nothing starts the bridge for those, so tick "Keep running":
+The bridge also serves MCP at `http://127.0.0.1:8099/mcp` for clients that can't start a program. Nothing starts the bridge for those, so tick **Start on PC startup**:
 
 ```powershell
 claude mcp add --transport http --scope user hx-bridge http://127.0.0.1:8099/mcp
@@ -38,7 +44,7 @@ The MCP switch in the page's settings turns MCP off and on for all clients, as o
 
 ## LAN access
 
-By default the bridge listens on 127.0.0.1 only: nothing outside this PC can reach it. Turn on **LAN access** (the page's Settings > This PC) to use it from a phone or another computer (with "Keep running" on, so it is there without Claude):
+By default the bridge listens on 127.0.0.1 only: nothing outside this PC can reach it. Turn on **LAN access** (the page's Settings > This PC) to use it from a phone or another computer (with **Start on PC startup** ticked, it is always there):
 
 - Other devices need the **LAN link** (`http://<PC address>:8099/?t=<token>`), shown in Settings > This PC. Opening it once stores the token in a cookie.
 - MCP clients on other computers send the token as a header: `claude mcp add --transport http --scope user hx-bridge http://<PC address>:8099/mcp --header "Authorization: Bearer <token>"`. The page shows that command when it is opened from another computer.
@@ -62,10 +68,10 @@ Everything lives in `%APPDATA%\hx-bridge`:
 ## Options
 
 ```
-hx-bridge.exe [--stdio | --background | --add-to-claude | --remove-from-claude] [--port N] [--data DIR] [--console]
+hx-bridge.exe [--tray | --stdio | --background | --add-to-claude | --remove-from-claude] [--port N] [--data DIR] [--console]
 ```
 
-`--port` overrides the port (default 8099, also `win.port` in settings.ini), `--data` uses another data folder (one bridge runs per data folder; starting a second one shows the window of the first), `--background` starts without the window, `--add-to-claude` and `--remove-from-claude` do what the button does, `--console` shows the log in a console window.
+`--port` overrides the port (default 8099, also `win.port` in settings.ini), `--data` uses another data folder (one bridge runs per data folder; starting a second one shows the window of the first), `--tray` starts without the window, `--background` does too and quits when nothing uses it, `--add-to-claude` and `--remove-from-claude` do what the button does, `--console` shows the log in a console window.
 
 ## Build
 
@@ -87,7 +93,8 @@ The result is `build\windows\Release\hx-bridge.exe` (static C runtime). CMake fe
 | `src/usb_winusb.cpp` | `usbhost.h` over WinUSB: finds the Stomp by Line 6's interface GUID, four IN transfers pending, release/take back |
 | `src/webserver.cpp` | The ESPAsyncWebServer API on civetweb, and the WebSocket |
 | `src/platform_win.cpp` | `platform.h` for Windows: status fields, `/api/usb` and `/api/pc`, access checks, settings |
-| `src/main_win.cpp` | Startup, the setup window, quitting when idle |
+| `src/main_win.cpp` | Startup, the window, the tray icon, quitting when idle |
+| `src/update.cpp` | The update check |
 | `src/stdio.cpp` | `--stdio`: the MCP server Claude starts |
 | `src/instance.cpp` | Finding and starting the one bridge that everything shares |
 | `src/claude_setup.cpp` | Add to Claude, and the installed copy of the exe |

@@ -41,8 +41,7 @@ void restartSelf();
 // Ask the main loop to quit (closes the Stomp's channels first).
 void requestQuit();
 
-// Keep running and start with Windows: HKCU\...\Run value "HX Bridge". Without it the bridge quits
-// when nothing uses it (main_win.cpp, idle()).
+// Start on PC startup, in the tray: HKCU\...\Run value "HX Bridge".
 bool autostart();
 bool setAutostart(bool on, std::string &message);
 

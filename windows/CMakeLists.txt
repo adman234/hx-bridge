@@ -88,6 +88,7 @@ add_executable(hx-bridge WIN32
   src/platform_win.cpp
   src/rtos_win.cpp
   src/stdio.cpp
+  src/update.cpp
   src/usb_winusb.cpp
   src/webserver.cpp
   hx-bridge.manifest
@@ -105,4 +106,4 @@ target_compile_definitions(hx-bridge PRIVATE
   ARDUINOJSON_ENABLE_PROGMEM=0
   NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
 target_compile_options(hx-bridge PRIVATE /utf-8 /MP /W3 /wd4244 /wd4267 /wd4305)
-target_link_libraries(hx-bridge PRIVATE civetweb mpack setupapi winusb ws2_32 iphlpapi bcrypt shell32 shlwapi ole32 oleaut32 uuid comctl32 user32 gdi32 advapi32)
+target_link_libraries(hx-bridge PRIVATE civetweb mpack setupapi winusb winhttp ws2_32 iphlpapi bcrypt shell32 shlwapi ole32 oleaut32 uuid comctl32 user32 gdi32 advapi32)
