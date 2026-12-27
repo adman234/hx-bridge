@@ -41,9 +41,10 @@ void restartSelf();
 // Ask the main loop to quit (closes the Stomp's channels first).
 void requestQuit();
 
-// Start with Windows: HKCU\...\Run value "HX Bridge".
+// Keep running and start with Windows: HKCU\...\Run value "HX Bridge". Without it the bridge quits
+// when nothing uses it (main_win.cpp, idle()).
 bool autostart();
-void setAutostart(bool on);
+bool setAutostart(bool on, std::string &message);
 
 // Settings saved in settings.ini under "win.": autorel = hand the Stomp to HX Edit when it starts.
 bool autoRelease();
@@ -58,6 +59,7 @@ std::string narrow(const std::wstring &s);
 void webServerStart();
 void webServerStop();
 bool webServerRunning();
+bool webPagesOpen();  // a page (or the phone app) is connected
 
 namespace usbh {
 // Windows extras (usb_winusb.cpp).

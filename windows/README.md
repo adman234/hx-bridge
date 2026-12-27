@@ -1,44 +1,46 @@
 # HX Bridge for Windows
 
-`hx-bridge.exe` is the bridge for a Stomp that is plugged into the PC instead of the XIAO. It runs the same code as the firmware (`firmware/bridge/src`), so it has the same page, the same MCP endpoint (`POST /mcp`, the same tools) and the same safety rules: stored writes name the preset they expect, and every preset, IR and global setting change goes into the undo log first.
+Lets Claude read and change an HX Stomp XL that is plugged into this PC. `hx-bridge.exe` is one file with a small setup window; it runs the same code as the firmware (`firmware/bridge/src`), so it also has the same page, the same MCP tools and the same safety rules: stored writes name the preset they expect, and every preset, IR and global setting change goes into the undo log first.
 
-## Install
+## Set up
 
-1. Install HX Edit (it brings Line 6's USB drivers). The bridge uses the driver that is already bound to the Stomp XL's editor interface (`USB\VID_0E41&PID_4253&MI_00`, Line 6's `l6winusb.inf`), so nothing is replaced: no Zadig, audio and HX Edit keep working.
-2. Download `hx-bridge-<version>.exe` from the [releases](https://github.com/adman234/hx-bridge/releases) (tags `win-v*`) and put it anywhere. It is one portable file.
-3. Plug the Stomp into the PC and start the exe. A tray icon appears; double-click it to open the page (http://127.0.0.1:8099/).
+1. Install [HX Edit](https://line6.com/software/). It brings the USB driver and the model names; nothing is replaced (no Zadig), so audio and HX Edit keep working.
+2. Download `hx-bridge-<version>.exe` from the [releases](https://github.com/adman234/hx-bridge/releases) (tags `win-v*`), plug the Stomp in and open the exe. It isn't code-signed, so Windows SmartScreen may warn: More info, Run anyway.
+3. Press **Add to Claude**, close the window, start a new Claude Code session and ask about your Stomp.
 
-Model and parameter names come from the local HX Edit install, as for the XIAO:
+The window shows what is missing: the Stomp, HX Edit, or the entry in Claude Code.
 
-```powershell
-.venv\Scripts\python.exe tools\make_catalog.py --check --upload 127.0.0.1:8099
-```
+**Add to Claude** copies the exe to `%LOCALAPPDATA%\Programs\HX Bridge` (so the download can go) and runs `claude mcp add` for your user. The entry is called `hx-bridge`, or `hx-bridge-pc` if that name is taken, for example by a XIAO. **To update**, open the newer exe and press **Update**. **To uninstall**, press **Remove**, turn off "Keep running" and delete that folder and `%APPDATA%\hx-bridge`.
+
+## When it runs
+
+Claude starts `hx-bridge.exe --stdio` for each session. That process passes messages to one bridge in the background, which holds the Stomp, so several sessions can share it. The bridge quits about 20 seconds after the last session, the window and the page are closed.
+
+Tick **Keep running and start with Windows** to use the page or a phone without Claude.
 
 ## HX Edit and the bridge
 
 Windows lets one program at a time use the Stomp's editor interface. So:
 
 - While HX Edit has the Stomp, the page shows "HX Edit has the Stomp" and the bridge tries again every second.
-- **Release** (in the page's banner, Settings > This PC, or the tray menu) closes the bridge's sessions the way HX Edit does when it quits, then lets go. The bridge leaves the Stomp alone until you press **Take it back**.
+- **Release** (in the page's banner or Settings > This PC) closes the bridge's sessions the way HX Edit does when it quits, then lets go. The bridge leaves the Stomp alone until you press **Take it back**.
 - **Hand the Stomp to HX Edit when it starts** (on by default) does that by itself: when HX Edit starts, the bridge releases the Stomp, and when HX Edit quits, it takes it back.
 
-## Tray menu
+## Claude over HTTP
 
-Open HX Bridge, the current state, Release / Take back, Copy MCP address, Copy Claude Code command, LAN access, Copy LAN link, Start with Windows, Open data folder, Show log, Quit. Quit closes the Stomp's sessions first (and so does logging off or shutting down).
-
-## Claude (MCP)
+The bridge also serves MCP at `http://127.0.0.1:8099/mcp` for clients that can't start a program. Nothing starts the bridge for those, so tick "Keep running":
 
 ```powershell
 claude mcp add --transport http --scope user hx-bridge http://127.0.0.1:8099/mcp
 ```
 
-The tray's "Copy Claude Code command" copies exactly that. The MCP switch in the page's settings turns `/mcp` off and on, as on the XIAO.
+The MCP switch in the page's settings turns MCP off and on for all clients, as on the XIAO.
 
 ## LAN access
 
-By default the bridge listens on 127.0.0.1 only: nothing outside this PC can reach it. Turn on **LAN access** (Settings > This PC, or the tray) to use it from a phone or another computer:
+By default the bridge listens on 127.0.0.1 only: nothing outside this PC can reach it. Turn on **LAN access** (the page's Settings > This PC) to use it from a phone or another computer (with "Keep running" on, so it is there without Claude):
 
-- Other devices need the **LAN link** (`http://<PC address>:8099/?t=<token>`), shown in Settings > This PC and copied by the tray. Opening it once stores the token in a cookie.
+- Other devices need the **LAN link** (`http://<PC address>:8099/?t=<token>`), shown in Settings > This PC. Opening it once stores the token in a cookie.
 - MCP clients on other computers send the token as a header: `claude mcp add --transport http --scope user hx-bridge http://<PC address>:8099/mcp --header "Authorization: Bearer <token>"`. The page shows that command when it is opened from another computer.
 - **Make a new link** replaces the token; devices that had the old one need the new link.
 - Windows asks once whether HX Bridge may accept connections: allow it on private networks.
@@ -52,7 +54,7 @@ Everything lives in `%APPDATA%\hx-bridge`:
 |---|---|
 | `settings.ini` | Port, LAN access, token, MCP on/off, auto release |
 | `undo\` | The undo log (the newest 500 entries; the XIAO keeps 40) |
-| `models.tsv`, `catalog.json.gz` | The model catalog from `make_catalog.py` |
+| `models.tsv`, `catalog.json.gz` | Model and setting names, read from HX Edit again whenever it is updated |
 | `hx-bridge.log` | The log (also at `/log`); starts over above 2 MB |
 
 `tools/backup_presets.py --host 127.0.0.1:8099` saves every preset to `backups/`, as with the XIAO.
@@ -60,10 +62,10 @@ Everything lives in `%APPDATA%\hx-bridge`:
 ## Options
 
 ```
-hx-bridge.exe [--port N] [--data DIR] [--open] [--console]
+hx-bridge.exe [--stdio | --background | --add-to-claude | --remove-from-claude] [--port N] [--data DIR] [--console]
 ```
 
-`--port` overrides the port (default 8099, also `win.port` in settings.ini), `--data` uses another data folder (one bridge runs per data folder; starting a second one just opens the page), `--open` opens the page at start, `--console` shows the log in a console window.
+`--port` overrides the port (default 8099, also `win.port` in settings.ini), `--data` uses another data folder (one bridge runs per data folder; starting a second one shows the window of the first), `--background` starts without the window, `--add-to-claude` and `--remove-from-claude` do what the button does, `--console` shows the log in a console window.
 
 ## Build
 
@@ -74,7 +76,7 @@ cmake -S windows -B build/windows
 cmake --build build/windows --config Release
 ```
 
-The result is `build\windows\Release\hx-bridge.exe` (static C runtime). CMake fetches civetweb 1.16 (MIT), ArduinoJson 7.4.2 (MIT) and mpack 1.1.1 (MIT) at pinned, hash-checked versions. CI builds it, and the ESP32 firmware, whenever either changes; a `win-v1.2.3` tag publishes the exe as a release.
+The result is `build\windows\Release\hx-bridge.exe` (static C runtime). CMake fetches civetweb 1.16 (MIT), ArduinoJson 7.4.2 (MIT) and mpack 1.1.1 (MIT) at pinned, hash-checked versions. CI builds it, and the ESP32 firmware, whenever either changes; a `win-v1.2.3` tag publishes the exe as a release, with `RELEASE-NOTES.md` as its text. `tests/stdio_smoke.py` tests `--stdio` without a Stomp.
 
 ## How it is put together
 
@@ -85,7 +87,11 @@ The result is `build\windows\Release\hx-bridge.exe` (static C runtime). CMake fe
 | `src/usb_winusb.cpp` | `usbhost.h` over WinUSB: finds the Stomp by Line 6's interface GUID, four IN transfers pending, release/take back |
 | `src/webserver.cpp` | The ESPAsyncWebServer API on civetweb, and the WebSocket |
 | `src/platform_win.cpp` | `platform.h` for Windows: status fields, `/api/usb` and `/api/pc`, access checks, settings |
-| `src/main_win.cpp` | Startup, the tray icon and menu |
+| `src/main_win.cpp` | Startup, the setup window, quitting when idle |
+| `src/stdio.cpp` | `--stdio`: the MCP server Claude starts |
+| `src/instance.cpp` | Finding and starting the one bridge that everything shares |
+| `src/claude_setup.cpp` | Add to Claude, and the installed copy of the exe |
+| `src/hxedit_import.cpp` | Names from HX Edit: the same output as `tools/make_catalog.py` |
 | `embed_page.cmake` | Turns `index_html.h` into a byte array at build time (MSVC refuses string literals that long) |
 
 The PC talks to the Stomp at high speed (512-byte packets) instead of the XIAO's full speed (64), and long messages then go out the way HX Edit sends them: up to 496 data bytes per packet, never more than 512 bytes beyond what the Stomp has confirmed (`docs/protocol-notes.md`, "Long messages at high speed").

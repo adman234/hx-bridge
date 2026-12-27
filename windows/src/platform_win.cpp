@@ -14,6 +14,8 @@
 #include <Preferences.h>
 
 #include "bridge.h"
+#include "claude_setup.h"
+#include "instance.h"
 #include "log.h"
 #include "platform.h"
 #include "platform_win.h"
@@ -231,7 +233,7 @@ int checkAccess(const Access &a, std::string &why, bool &setCookie) {
   why =
       "<!doctype html><meta name=viewport content=\"width=device-width\"><title>HX Bridge</title>"
       "<body style=\"font:16px system-ui;margin:2em;background:#111;color:#ddd\"><h2>HX Bridge needs its access link</h2>"
-      "<p>On the PC, open the bridge's page (tray icon, Open page), then Settings, This PC. Open the LAN link shown there "
+      "<p>On the PC, open the bridge's page (HX Bridge, Open editor page), then Settings, This PC. Open the LAN link shown there "
       "on this device once; it is remembered after that.</p><p>MCP clients send the token as <code>Authorization: Bearer "
       "&lt;token&gt;</code>.</p>";
   return 401;
@@ -267,16 +269,15 @@ bool autostart() {
   return RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, RRF_RT_REG_SZ, nullptr, nullptr, &n) == ERROR_SUCCESS;
 }
 
-void setAutostart(bool on) {
+bool setAutostart(bool on, std::string &message) {
   if (!on) {
     RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE);
-    return;
+    return true;
   }
-  wchar_t exe[MAX_PATH];
-  GetModuleFileNameW(nullptr, exe, MAX_PATH);
-  std::wstring cmd = L"\"" + std::wstring(exe) + L"\"";
-  if (portOverride()) cmd += L" --port " + std::to_wstring(portOverride());
-  RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, REG_SZ, cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
+  std::wstring exe = claude::install(message);  // Windows starts the installed copy, not the download
+  if (exe.empty()) return false;
+  std::wstring cmd = L"\"" + exe + L"\" --background" + inst::selectArgs;
+  return !RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, REG_SZ, cmd.c_str(), (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
 }
 
 }  // namespace win
@@ -300,6 +301,13 @@ void platformStatus(JsonDocument &d) {
   d["autorel"] = win::autoRelease();
   d["autostart"] = win::autostart();
   d["data"] = win::dataDir();
+  std::wstring exe = claude::installedPath();
+  if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    wchar_t own[MAX_PATH];
+    GetModuleFileNameW(nullptr, own, MAX_PATH);
+    exe = own;
+  }
+  d["exe"] = win::narrow(exe);
 }
 
 static bool postFlag(AsyncWebServerRequest *r, const char *k, bool &v) {
@@ -324,13 +332,14 @@ void platformRoutes(AsyncWebServer &server) {
     wsBroadcast(statusJson());
   });
   // POST /api/pc: lan=0|1 (LAN access; the server restarts on the new address), newtoken=1,
-  // autostart=0|1 (Start with Windows), autorel=0|1 (hand the Stomp to HX Edit when it starts).
+  // autostart=0|1 (keep running, start with Windows), autorel=0|1 (hand the Stomp to HX Edit when it starts).
   server.on("/api/pc", HTTP_POST, [](AsyncWebServerRequest *r) {
     bool v;
     String msg;
     if (postFlag(r, "autostart", v)) {
-      win::setAutostart(v);
-      msg += v ? "Starts with Windows.\n" : "Doesn't start with Windows.\n";
+      std::string why;
+      if (!win::setAutostart(v, why)) return r->send(500, "text/plain", String(why) + "\n");
+      msg += v ? "Keeps running and starts with Windows.\n" : "Runs only while something uses it.\n";
     }
     if (postFlag(r, "autorel", v)) {
       win::setAutoRelease(v);

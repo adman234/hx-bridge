@@ -224,7 +224,7 @@ button.ch.cur{color:var(--ac);border-bottom-color:var(--ac)}
 <section data-t="Firmware" data-d="Update over Wi-Fi, device log" data-p="esp32"><p>Upload a firmware.bin to update over Wi-Fi.</p><input type="file" id="fw" accept=".bin" aria-label="Firmware file"><button class="btn sec" id="fwBtn">Update firmware</button><p><a href="/log" target="_blank">Device log</a></p></section>
 <section data-t="This PC" data-d="USB, HX Edit, LAN access" data-p="win"><p id="pcInfo"></p><button class="btn sec" id="pcRel"></button>
 <div class="mrow"><span>Hand the Stomp to HX Edit when it starts</span><button class="sw" id="pcAuto" aria-label="Hand the Stomp to HX Edit when it starts"></button></div>
-<div class="mrow"><span>Start with Windows</span><button class="sw" id="pcStart" aria-label="Start with Windows"></button></div>
+<div class="mrow"><span>Keep running and start with Windows</span><button class="sw" id="pcStart" aria-label="Keep running and start with Windows"></button></div>
 <div class="mrow"><span>LAN access (phone, other computers)</span><button class="sw" id="pcLan" aria-label="LAN access"></button></div>
 <p>With LAN access on, other devices need the link below once (it carries a token; MCP clients send it as Authorization: Bearer). Windows may ask whether to let HX Bridge through the firewall: allow it on private networks.</p>
 <div id="pcLanBox" hidden><label>Link for other devices<span class="cp"><input type="text" id="pcLanUrl" readonly aria-label="LAN link"><button class="btn sec" data-copy="pcLanUrl">Copy</button></span></label><button class="btn sec" id="pcNewTok">Make a new link</button></div>
@@ -342,14 +342,15 @@ function renderStatus(){const open=ws&&ws.readyState==1,live=status.usb&&status.
  T('connInfo',!open?'Not connected to the bridge.':`USB: ${status.usb?'connected':'no Stomp'} · storage ${status.cfg?'✓':'✗'} · editor ${status.editor?'✓':'✗'} · events ${status.notify?'✓':'✗'} · up ${Math.round((status.up||0)/60)} min`);
  T('wifiInfo',(status.sta?`Connected to ${status.sta} (${status.ip}, ${status.rssi} dBm). Also reachable as ${status.host}.local.`:'Not connected to a home network.')+(status.ap?` The bridge's own Wi-Fi "${status.apssid}" is on.`:''));
  for(const [id,k] of [['netHost','host'],['netAp','apssid']]){const e=$(id);if(e&&!e.value&&document.activeElement!==e&&status[k])e.value=status[k];}
- T('catInfo',status.catalog?(cat?`Catalog loaded: ${Object.keys(cat).length} models.`:'Catalog stored on the device.'):'No catalog on the device yet: blocks show as numbers. Run tools/make_catalog.py --upload '+(status.plat=='win'?'127.0.0.1:'+status.port:'hx-bridge.local')+' on the PC.');
+ T('catInfo',status.catalog?(cat?`Catalog loaded: ${Object.keys(cat).length} models.`:'Catalog stored on the device.'):'No catalog yet: blocks show as numbers. '+(status.plat=='win'?'Install HX Edit on this PC: the names come from it.':'Run tools/make_catalog.py --upload hx-bridge.local on the PC.'));
  sum(0,open?st+' · up '+Math.round((status.up||0)/60)+' min':st);sum(1,status.sta?status.sta+' · '+status.rssi+' dBm':'Not connected');sum(2,status.host?status.host+'.local':'');
  sum(6,cat?Object.keys(cat).length+' models':status.catalog?'Stored on the device':'Not on the device yet');
  const mon=status.mcp!==false,mh=status.host?status.host+'.local':location.host,mu='http://'+mh+'/mcp';K($('mcpSw'),'on',mon);ap($('mcpSw'),mon);T('mcpState',mon?'MCP is on':'MCP is off');
  $('mcpUrl').value=mu;$('mcpCmd').value='claude mcp add --transport http --scope user hx-bridge '+mu;
  const win=status.plat=='win',here=/^(127\.|localhost$|\[::1\]$)/.test(location.hostname);
  if(win&&!here&&status.token)$('mcpCmd').value+=' --header "Authorization: Bearer '+status.token+'"';
- if(win)T('mcpInfo',!mon?'Claude gets "MCP is turned off" until you turn it back on.':status.lan?'Programs on this PC use it as is; other computers need the token (Authorization: Bearer, as in the command above when this page is opened on one).':'Only programs on this PC can use it (LAN access is off).');
+ if(win&&here&&status.exe)$('mcpCmd').value=`claude mcp add --scope user hx-bridge "--" "${status.exe}" --stdio`;
+ if(win)T('mcpInfo',!mon?'Claude gets "MCP is turned off" until you turn it back on.':status.lan?'Programs on this PC use it as is; other computers need the token (Authorization: Bearer, as in the command above when this page is opened on one).':'Add to Claude in the HX Bridge window does this for you. Only programs on this PC can use it (LAN access is off).');
  else T('mcpInfo',(status.ip?`If ${mh} doesn't resolve on a device, use http://${status.ip}/mcp. `:'')+(mon?'There is no password: anyone on this Wi-Fi can use it while it is on.':'Claude gets "MCP is turned off" until you turn it back on.'));
  sum(7,mon?'On · '+mh+'/mcp':'Off');
  renderPc();if(status.catalog&&!cat)loadCat()}
