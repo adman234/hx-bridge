@@ -993,6 +993,24 @@ static void runCommand(const Cmd &c) {
       scheduleCurrent(600);
       break;
     }
+    case C_SNAPNAME: {
+      int n = c.a;
+      char name[SNAPNAME_MAX + 1];
+      if (n < 0 || n >= NSNAP) { finish(c, -1, "rename snapshot: no snapshot %d", n); break; }
+      if (!cleanName(c.name, name, sizeof name, SNAPNAME_MAX)) { finish(c, -1, "rename snapshot: the name is empty"); break; }
+      int st = hx::request(hx::editor, 89, [&](mpack_writer_t *w) {
+        mpack_start_map(w, 2);
+        mpack_write_uint(w, 92);
+        mpack_write_uint(w, n);
+        mpack_write_uint(w, 109);
+        mpack_write_str(w, name, strlen(name) + 1);  // with the trailing NUL, as HX Edit sends it
+        mpack_finish_map(w);
+      });
+      scheduleCurrent(150);
+      if (okStatus(st)) finish(c, 0, "renamed snapshot %d to \"%s\" (edit buffer; save the preset to keep it)", n, name);
+      else finish(c, -1, "rename snapshot: device refused (%d)", st);
+      break;
+    }
     case C_TOGGLE: {
       int slot = c.a;
       bool on = c.b;

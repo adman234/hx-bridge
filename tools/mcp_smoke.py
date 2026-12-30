@@ -70,6 +70,14 @@ async def main(host, save):
             await call("delete_block", slot=free + 1)
             await call("select_snapshot", snapshot=1)
             await call("select_snapshot", snapshot=0)
+            await call("rename_snapshot", snapshot=1, name="SMOKE TEST")
+            renamed = json.loads(await call("get_preset"))["snapshots"]
+            if renamed[1] != "SMOKE TEST":
+                fails += 1
+                print("BAD rename_snapshot: names are", renamed)
+            await call("rename_snapshot", snapshot=4, name="X", expect_ok=False)
+            await call("rename_snapshot", snapshot=0, name="ELEVEN CHAR", expect_ok=False)
+            await call("rename_snapshot", snapshot=0, name="", expect_ok=False)
             # Stored presets and globals: only calls the bridge must refuse, and reads.
             await call("save_preset", position=SCRATCH, expect_name="NOT THIS NAME", expect_ok=False)
             await call("rename_preset", position=SCRATCH, expect_name="", name="X", expect_ok=False)

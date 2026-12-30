@@ -689,6 +689,21 @@ void tRename(Ctx &x) {
   runCmd(c, x, 15000);
 }
 
+void tRenameSnapshot(Ctx &x) {
+  if (!live(x)) return;
+  Cmd c;
+  c.kind = C_SNAPNAME;
+  c.a = x.args["snapshot"] | -1;
+  if (c.a < 0 || c.a >= NSNAP) return x.fail("snapshot must be 0-3");
+  const char *name = x.args["name"] | "";
+  size_t len = strlen(name);
+  if (!len || len > (size_t)SNAPNAME_MAX) return x.fail("name must be 1-10 characters");
+  for (const char *p = name; *p; p++)
+    if (*p < 32 || *p >= 127) return x.fail("name must be plain ASCII");
+  strlcpy(c.name, name, sizeof c.name);
+  if (runCmd(c, x)) waitSettled(400);
+}
+
 void tCopy(Ctx &x) {
   if (!live(x)) return;
   Cmd c;
@@ -790,6 +805,11 @@ const Tool TOOLS[] = {
     {"select_snapshot", "Switch to snapshot 0-3 of the current preset.",
      R"({"type":"object","properties":{"snapshot":{"type":"integer","minimum":0,"maximum":3}},"required":["snapshot"]})",
      tSelectSnapshot, false},
+    {"rename_snapshot",
+     "Rename snapshot 0-3 of the current preset (it doesn't have to be the selected one). Max 10 ASCII characters. "
+     "Edit buffer only: save the preset to keep it.",
+     R"({"type":"object","properties":{"snapshot":{"type":"integer","minimum":0,"maximum":3},"name":{"type":"string","minLength":1,"maxLength":10}},"required":["snapshot","name"]})",
+     tRenameSnapshot, false},
     {"set_block_enabled", "Turn a block on or off (edit buffer).",
      R"({"type":"object","properties":{"slot":{"type":"integer"},"on":{"type":"boolean"}},"required":["slot","on"]})",
      tSetBlock, false},

@@ -13,6 +13,7 @@ enum CmdKind : uint8_t {
   C_MODEL,  // a = slot, b = model id
   C_DEL,    // a = slot
   C_MOVE,   // a = from slot, b = to slot (an occupied target swaps the two blocks)
+  C_SNAPNAME,  // a = snapshot, name = its new name (edit buffer)
   // Stored presets (setlist 0). Every one checks that the target still holds the preset the
   // caller saw (expect = its name now) and keeps the old content in the undo log first.
   C_PSAVE,    // a = position: save the edit buffer there as name
@@ -32,6 +33,8 @@ enum CmdKind : uint8_t {
   C_IRPUT,    // a = IR slot, name, expect (empty for an empty slot): import xferBlob (8192 B)
   C_IRDEL,    // a = IR slot, expect
 };
+// Snapshot names: 10 characters at most, the length of the Stomp's own "SNAPSHOT 1".
+static const int SNAPNAME_MAX = 10;
 // The scratch slot for experiments ("CLAUDE TEST").
 static const int SCRATCH_POS = 13;
 // Debug: bytes for C_RAW (a = length); set by the web handler before queueing the command.
